@@ -2,9 +2,10 @@ import React from "react";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
-import { TOtherOrdersOpts, TOutList, TTableOpts } from "../tables/types";
+import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "../tables/types";
 import { Badge } from "@/components/ui/badge";
 import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
+import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 import dayjs from "dayjs";
 import { isEmpty } from "lodash";
@@ -30,6 +31,7 @@ export default function RevenueList() {
   const [pendingPayment, setPendingPayment] = React.useState<TOtherOrdersOpts>([]);
   const [plasada, setPlasada] = React.useState<TOutList>([]);
   const [remarks, setRemarks] = React.useState<TOutList>([]);
+  const [lockerPayments, setLockerPayments] = React.useState<TLockerPaymentRecord[]>([]);
   const { value } = React.useContext(SESSION_CONTEXT);
 
   const dateArray = React.useMemo(() => {
@@ -108,6 +110,13 @@ export default function RevenueList() {
             filter_to: dayjs(item?.dateStringTo),
             propertyName: "date",
           }),
+          lockerPayments: filterObject({
+            filterDate: true,
+            object: lockerPayments,
+            filter_from: dayjs(item?.dateStringFrom),
+            filter_to: dayjs(item?.dateStringTo),
+            propertyName: "date",
+          }),
         },
       }))
       ?.filter(
@@ -117,20 +126,22 @@ export default function RevenueList() {
           x?.items?.expenses?.length > 0 ||
           x?.items?.tableHistory?.length > 0 ||
           x?.items?.pendingPayment?.length > 0 ||
-          x?.items?.plasada?.length > 0,
+          x?.items?.plasada?.length > 0 ||
+          x?.items?.lockerPayments?.length > 0,
       )
       ?.sort((a, b) => dayjs(b?.dateStringFrom2).diff(dayjs(a?.dateStringFrom2)));
-  }, [dateArray, expenses, orders, pendingPayment, plasada, remarks, tableHistory]);
+  }, [dateArray, expenses, lockerPayments, orders, pendingPayment, plasada, remarks, tableHistory]);
 
   React.useEffect(() => {
     const load = async () => {
-      const [orders, expenses, tableHistory, pendingPayment, plasada, remarks] = await Promise.all([
+      const [orders, expenses, tableHistory, pendingPayment, plasada, remarks, lockers] = await Promise.all([
         readStorageList<TOtherOrdersOpts[number]>("other_orders"),
         readStorageList<TOutList[number]>("out_list"),
         readStorageList<TTableOpts[number]>("all_tables_list"),
         readStorageList<TOtherOrdersOpts[number]>("pending_payment"),
         readStorageList<TOutList[number]>("plasada_list"),
         readStorageList<TOutList[number]>("remarks_list"),
+        readStorageList<TLockerList[number]>(LOCKER_STORAGE_KEY),
       ]);
 
       setRemarks(remarks);
@@ -139,11 +150,20 @@ export default function RevenueList() {
       setTableHistory(tableHistory);
       setPendingPayment(pendingPayment);
       setPlasada(plasada);
+      setLockerPayments(flattenLockerPayments(lockers));
     };
 
     load();
     return onStorageChange(
-      ["other_orders", "out_list", "all_tables_list", "pending_payment", "plasada_list", "remarks_list"],
+      [
+        "other_orders",
+        "out_list",
+        "all_tables_list",
+        "pending_payment",
+        "plasada_list",
+        "remarks_list",
+        LOCKER_STORAGE_KEY,
+      ],
       () => {
         load();
       },
@@ -266,6 +286,7 @@ export default function RevenueList() {
               <TableHead className='font-bold px-2 text-gray-600'>TABLE RATES</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>ORDERS</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>PLASADA</TableHead>
+              <TableHead className='font-bold px-2 text-gray-600'>LOCKER</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL AMOUNT</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>PENDING PAYMENTS</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>EXPENSES</TableHead>
@@ -280,7 +301,8 @@ export default function RevenueList() {
                 const totalAmount =
                   getTotalAmount(item?.items?.plasada) +
                   getTotalAmount(item?.items?.orders) +
-                  getTotalAmount(item?.items?.tableHistory);
+                  getTotalAmount(item?.items?.tableHistory) +
+                  getTotalAmount(item?.items?.lockerPayments);
 
                 return (
                   <TableRow key={key}>
@@ -289,6 +311,7 @@ export default function RevenueList() {
                     <TableCell>{convertCurrency(getTotalAmount(item?.items?.tableHistory))}</TableCell>
                     <TableCell>{convertCurrency(getTotalAmount(item?.items?.orders))}</TableCell>
                     <TableCell>{convertCurrency(getTotalAmount(item?.items?.plasada))}</TableCell>
+                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.lockerPayments))}</TableCell>
                     <TableCell>{convertCurrency(totalAmount)}</TableCell>
                     <TableCell>{convertCurrency(getTotalAmount(item?.items?.pendingPayment))}</TableCell>
                     <TableCell>{convertCurrency(getTotalAmount(item?.items?.expenses))}</TableCell>
@@ -315,7 +338,7 @@ export default function RevenueList() {
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={10} className='text-center pt-5 text-gray-400'>
+                <TableCell colSpan={11} className='text-center pt-5 text-gray-400'>
                   No data found...
                 </TableCell>
               </TableRow>

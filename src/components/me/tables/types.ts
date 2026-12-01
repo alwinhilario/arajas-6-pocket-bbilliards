@@ -120,3 +120,27 @@ export type TPendingPaymentData = {
   total: number;
 };
 export type TPendingPaymentOpts = TPendingPaymentData[];
+
+export type TLockerPaymentMethod = "gcash" | "maya" | "cash";
+
+export type TLockerPayment = {
+  id: string;
+  months: number;
+  amount: string;
+  mop: TLockerPaymentMethod;
+  paidAt: string;
+  coveredFrom: string;
+  coveredUntil: string;
+  remarks?: string;
+};
+
+export type TLockerEntry = {
+  id: string;
+  userName: string;
+  lockerNo: string;
+  createdDate: string;
+  payments: TLockerPayment[];
+  updatedAt?: string;
+};
+
+export type TLockerList = TLockerEntry[];

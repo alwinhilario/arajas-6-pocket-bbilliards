@@ -1,4 +1,5 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { TLockerPaymentRecord } from "@/lib/locker-utils";
 
 export default function DailyReport({ data }: { data: any }) {
   const orders = Array.isArray(data?.orders) ? data.orders : [];
@@ -7,6 +8,7 @@ export default function DailyReport({ data }: { data: any }) {
   const plasada = Array.isArray(data?.plasada) ? data.plasada : [];
   const tableHistory = Array.isArray(data?.tableHistory) ? data.tableHistory : [];
   const pendingPayment = Array.isArray(data?.pendingPayment) ? data.pendingPayment : [];
+  const lockerPayments: TLockerPaymentRecord[] = Array.isArray(data?.lockerPayments) ? data.lockerPayments : [];
 
   return (
     <div className='space-y-8'>
@@ -171,6 +173,39 @@ export default function DailyReport({ data }: { data: any }) {
             </TableBody>
           </Table>
         </div>
+      </section>
+
+      {/* Locker Payments */}
+      <section className='border rounded p-4 border-black/30'>
+        <h2 className='mb-2 text-lg font-semibold'>Locker Payments</h2>
+
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>User Name</TableHead>
+              <TableHead>Locker No.</TableHead>
+              <TableHead>Months</TableHead>
+              <TableHead>MOP</TableHead>
+              <TableHead>Amount</TableHead>
+              <TableHead>Remarks</TableHead>
+              <TableHead>Date</TableHead>
+            </TableRow>
+          </TableHeader>
+
+          <TableBody>
+            {lockerPayments.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell>{row.userName}</TableCell>
+                <TableCell>#{row.lockerNo}</TableCell>
+                <TableCell>{row.months}</TableCell>
+                <TableCell className='uppercase'>{row.mop || "-"}</TableCell>
+                <TableCell>₱{row.amount}</TableCell>
+                <TableCell>{row.remarks || "-"}</TableCell>
+                <TableCell>{row.date}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </section>
 
       {/* Pending Payments */}

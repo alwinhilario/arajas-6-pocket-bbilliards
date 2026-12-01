@@ -5,6 +5,7 @@ import storage, { onStorageChange } from "@/lib/localforage";
 import { convertCurrency, filterObject } from "@/lib/utils";
 import {
   TBaleList,
+  TLockerList,
   TOtherOrdersOpts,
   TOutList,
   TPaidPendingPaymentList,
@@ -15,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PAID_PENDING_PAYMENT_STORAGE_KEY } from "@/lib/pending-payment-audit";
+import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 
 type MonthBreakdown = {
   label: string;
@@ -25,6 +27,7 @@ type MonthBreakdown = {
   filteredTableHistory: TTableOpts;
   filteredPendingPayments: TOtherOrdersOpts;
   filteredPlasada: TOutList;
+  filteredLockerPayments: TLockerPaymentRecord[];
   filteredBale: TBaleList;
   filteredUtang: TUtangList;
   filteredUtangPayments: TUtangList;
@@ -38,6 +41,7 @@ type LedgerEvent = {
     | "Table rates"
     | "Orders"
     | "Plasada"
+    | "Locker"
     | "Bale"
     | "Utang"
     | "Utang Income"
@@ -71,12 +75,14 @@ const getMonthTotals = (month: MonthBreakdown) => {
     sumAmounts(month.filteredPaidPendingPayments);
   const totalPendingPayments = sumAmounts(month.filteredPendingPayments);
   const totalExpenses = sumAmounts(month.filteredExpenses);
-  const totalAmount = totalPlasada + totalOrders + totalTableRates;
+  const totalLockerIncome = sumAmounts(month.filteredLockerPayments);
+  const totalAmount = totalPlasada + totalOrders + totalTableRates + totalLockerIncome;
 
   return {
     totalTableRates,
     totalOrders,
     totalPlasada,
+    totalLockerIncome,
     totalAmount,
     totalPendingPayments,
     totalBale,
@@ -107,7 +113,7 @@ export default function MonthlyRevenue() {
       const startDate = dayjs("2026-07-01");
       const now = dayjs();
 
-      const [orders, expenses, tableHistory, pendingPayment, plasada, bale, utang, paidPendingPayments] =
+      const [orders, expenses, tableHistory, pendingPayment, plasada, bale, utang, paidPendingPayments, lockers] =
         await Promise.all([
           readStorageList<TOtherOrdersOpts[number]>("other_orders"),
           readStorageList<TOutList[number]>("out_list"),
@@ -117,7 +123,9 @@ export default function MonthlyRevenue() {
           readStorageList<TBaleList[number]>("bale_list"),
           readStorageList<TUtangList[number]>("utang_list"),
           readStorageList<TPaidPendingPaymentList[number]>(PAID_PENDING_PAYMENT_STORAGE_KEY),
+          readStorageList<TLockerList[number]>(LOCKER_STORAGE_KEY),
         ]);
+      const lockerPayments = flattenLockerPayments(lockers);
       const months: MonthBreakdown[] = [];
 
       let month = startDate.startOf("month");
@@ -180,6 +188,12 @@ export default function MonthlyRevenue() {
           filter_to: to.toDate(),
           propertyName: "paidAt",
         });
+        const filteredLockerPayments = filterObject({
+          object: lockerPayments,
+          filter_from: from.toDate(),
+          filter_to: to.toDate(),
+          propertyName: "date",
+        });
 
         months.push({
           label: month.format("MMMM YYYY"),
@@ -190,6 +204,7 @@ export default function MonthlyRevenue() {
           filteredTableHistory,
           filteredPendingPayments,
           filteredPlasada,
+          filteredLockerPayments,
           filteredBale,
           filteredUtang,
           filteredUtangPayments,
@@ -216,6 +231,7 @@ export default function MonthlyRevenue() {
         "bale_list",
         "utang_list",
         PAID_PENDING_PAYMENT_STORAGE_KEY,
+        LOCKER_STORAGE_KEY,
       ],
       () => {
         load();
@@ -275,6 +291,21 @@ export default function MonthlyRevenue() {
         date: record.date,
         type: "Plasada" as const,
         description: record.label || "Plasada",
+        amount: getAmount(record.amount),
+        kind: "income" as const,
+      })),
+      ...selectedMonth.filteredLockerPayments.map((record) => ({
+        date: record.date,
+        type: "Locker" as const,
+        description:
+          [
+            record.lockerNo ? `Locker #${record.lockerNo}` : "",
+            record.userName,
+            `${record.months} ${record.months === 1 ? "mo" : "mos"}`,
+            record.remarks,
+          ]
+            .filter(Boolean)
+            .join(" - ") || "Locker",
         amount: getAmount(record.amount),
         kind: "income" as const,
       })),
@@ -367,7 +398,8 @@ export default function MonthlyRevenue() {
           key: `expense-${expense.date}-${index}`,
           expense,
           utang: null,
-          isUtangIncome: false,
+          isIncome: false,
+          paymentStatus: "—",
         })),
         ...selectedMonth.filteredBale.map((bale) => ({
           type: "Bale" as const,
@@ -378,7 +410,8 @@ export default function MonthlyRevenue() {
           key: `bale-${bale.id}`,
           expense: null,
           utang: null,
-          isUtangIncome: false,
+          isIncome: false,
+          paymentStatus: "—",
         })),
         ...selectedMonth.filteredUtang.map((utang) => ({
           type: "Utang" as const,
@@ -389,7 +422,8 @@ export default function MonthlyRevenue() {
           key: `utang-${utang.id}`,
           expense: null,
           utang,
-          isUtangIncome: false,
+          isIncome: false,
+          paymentStatus: utang.paidAt ? "Paid" : "Unpaid",
         })),
         ...selectedMonth.filteredUtangPayments.map((utang) => ({
           type: "Utang Income" as const,
@@ -400,7 +434,28 @@ export default function MonthlyRevenue() {
           key: `utang-income-${utang.id}`,
           expense: null,
           utang,
-          isUtangIncome: true,
+          isIncome: true,
+          paymentStatus: utang.paidAt ? "Paid" : "Unpaid",
+        })),
+        ...selectedMonth.filteredLockerPayments.map((locker) => ({
+          type: "Locker Income" as const,
+          date: locker.date,
+          description:
+            [
+              locker.lockerNo ? `Locker #${locker.lockerNo}` : "",
+              locker.userName,
+              `${locker.months} ${locker.months === 1 ? "mo" : "mos"}`,
+              locker.remarks,
+            ]
+              .filter(Boolean)
+              .join(" - ") || "Locker payment",
+          amount: getAmount(locker.amount),
+          currentAmount: getCurrentAmountThrough(locker.date),
+          key: `locker-income-${locker.id}`,
+          expense: null,
+          utang: null,
+          isIncome: true,
+          paymentStatus: `Paid (${locker.mop.toUpperCase()})`,
         })),
       ].sort((first, second) => dayjs(second.date).valueOf() - dayjs(first.date).valueOf())
     : [];
@@ -417,6 +472,7 @@ export default function MonthlyRevenue() {
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL TABLE RATES</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL ORDERS</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL PLASADA</TableHead>
+              <TableHead className='font-bold px-2 text-gray-600'>TOTAL LOCKER</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL AMOUNT</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL PENDING PAYMENTS</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL BALE</TableHead>
@@ -440,6 +496,7 @@ export default function MonthlyRevenue() {
                     <TableCell>{convertCurrency(totals.totalTableRates)}</TableCell>
                     <TableCell>{convertCurrency(totals.totalOrders)}</TableCell>
                     <TableCell>{convertCurrency(totals.totalPlasada)}</TableCell>
+                    <TableCell>{convertCurrency(totals.totalLockerIncome)}</TableCell>
 
                     <TableCell>{convertCurrency(totals.totalAmount)}</TableCell>
                     <TableCell className='font-bold text-red-400'>
@@ -479,7 +536,7 @@ export default function MonthlyRevenue() {
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={13} className='text-center pt-5 text-gray-400'>
+                <TableCell colSpan={14} className='text-center pt-5 text-gray-400'>
                   No data found...
                 </TableCell>
               </TableRow>
@@ -637,7 +694,7 @@ export default function MonthlyRevenue() {
                                   className={
                                     item.type === "Bale" || item.type === "Utang"
                                       ? "text-blue-500"
-                                      : item.isUtangIncome
+                                      : item.isIncome
                                         ? "text-green-600"
                                         : ""
                                   }
@@ -651,20 +708,18 @@ export default function MonthlyRevenue() {
                                   className={`text-right font-medium ${
                                     item.type === "Bale" || item.type === "Utang"
                                       ? "text-blue-500"
-                                      : item.isUtangIncome
+                                      : item.isIncome
                                         ? "text-green-600"
                                         : "text-red-500"
                                   }`}
                                 >
-                                  {item.isUtangIncome ? "+" : "-"}
+                                  {item.isIncome ? "+" : "-"}
                                   {convertCurrency(item.amount, false)}
                                 </TableCell>
                                 <TableCell className='text-right font-semibold text-green-500'>
                                   {convertCurrency(item.currentAmount)}
                                 </TableCell>
-                                <TableCell>
-                                  {item.utang ? (item.utang.paidAt ? "Paid" : "Unpaid") : "—"}
-                                </TableCell>
+                                <TableCell>{item.paymentStatus}</TableCell>
                                 <TableCell className='text-right'>
                                   {item.expense && hasIncome && (
                                     <Button size='sm' onClick={() => setSelectedExpense(item.expense)}>
@@ -678,7 +733,7 @@ export default function MonthlyRevenue() {
                         ) : (
                           <TableRow>
                             <TableCell colSpan={7} className='py-8 text-center text-muted-foreground'>
-                              No expense, bale, or utang entries for this month.
+                              No expense, bale, utang, or locker entries for this month.
                             </TableCell>
                           </TableRow>
                         )}

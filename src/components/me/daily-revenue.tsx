@@ -3,7 +3,8 @@ import { Card } from "../ui/card";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
-import { TOtherOrdersOpts, TOutList, TTableOpts } from "./tables/types";
+import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "./tables/types";
+import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 import dayjs from "dayjs";
 import isBetween from "dayjs/plugin/isBetween";
 dayjs.extend(isBetween);
@@ -15,6 +16,7 @@ export default function DailyRevenue() {
   const [pendingPayment, setPendingPayment] = React.useState<TOtherOrdersOpts>([]);
   const [plasada, setPlasada] = React.useState<TOutList>();
   const [remarks, setRemarks] = React.useState<TOutList>();
+  const [lockerPayments, setLockerPayments] = React.useState<TLockerPaymentRecord[]>([]);
   const { value } = React.useContext(SESSION_CONTEXT);
 
   React.useEffect(() => {
@@ -25,6 +27,7 @@ export default function DailyRevenue() {
       const pendingPayment = (await storage.getItem("pending_payment")) as TOtherOrdersOpts;
       const plasada = (await storage.getItem("plasada_list")) as TOutList;
       const remarks = (await storage.getItem("remarks_list")) as TOutList;
+      const lockers = (await storage.getItem<TLockerList>(LOCKER_STORAGE_KEY)) || [];
 
       setRemarks(
         filterObject({
@@ -74,6 +77,14 @@ export default function DailyRevenue() {
           propertyName: "date",
         }),
       );
+      setLockerPayments(
+        filterObject({
+          object: flattenLockerPayments(lockers),
+          filter_from: value?.date?.date_from,
+          filter_to: value?.date?.date_to,
+          propertyName: "date",
+        }),
+      );
     };
 
     const t = setInterval(() => {
@@ -85,7 +96,9 @@ export default function DailyRevenue() {
     };
   }, [value?.date?.date_from, value?.date?.date_to]);
 
-  const totalAmount = getTotalAmount(plasada) + getTotalAmount(orders) + getTotalAmount(tableHistory);
+  const totalLocker = getTotalAmount(lockerPayments);
+  const totalAmount =
+    getTotalAmount(plasada) + getTotalAmount(orders) + getTotalAmount(tableHistory) + totalLocker;
   const totalExpenses = getTotalAmount(expenses);
   const totalPendingPayments = getTotalAmount(pendingPayment);
   const totalPlasada = getTotalAmount(plasada);
@@ -109,6 +122,11 @@ export default function DailyRevenue() {
           <div className='flex items-center gap-2'>
             <div className='w-68'>Plasada</div>
             <div className='pr-7 font-semibold'>{convertCurrency(totalPlasada)}</div>
+          </div>
+
+          <div className='flex items-center gap-2'>
+            <div className='w-68'>Locker</div>
+            <div className='pr-7 font-semibold'>{convertCurrency(totalLocker)}</div>
           </div>
 
           <div className='flex flex-col gap-0.5'>

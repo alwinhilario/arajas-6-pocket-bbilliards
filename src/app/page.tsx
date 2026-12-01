@@ -25,7 +25,7 @@ import { IoHome, IoPeople, IoReceipt, IoWarning } from "react-icons/io5";
 import { IoMdCart } from "react-icons/io";
 import { TbCurrencyPeso } from "react-icons/tb";
 import { FaPesoSign } from "react-icons/fa6";
-import { FaAngleDoubleRight, FaCashRegister, FaIdCard, FaMoneyBillWave } from "react-icons/fa";
+import { FaAngleDoubleRight, FaCashRegister, FaIdCard, FaLock, FaMoneyBillWave } from "react-icons/fa";
 import { PiNoteFill } from "react-icons/pi";
 import { MdEmojiEvents, MdOutlineDoubleArrow, MdOutlineInventory, MdTableRestaurant } from "react-icons/md";
 import OutListAll from "@/components/me/out-list-all";
@@ -35,6 +35,7 @@ import UtangList from "@/components/me/utang-list";
 import { getEffectiveOutTime } from "@/components/me/tables/time-utils";
 import Membership from "@/components/me/membership";
 import Tournament from "@/components/me/tournament";
+import Locker from "@/components/me/locker";
 
 dayjs.extend(duration);
 
@@ -394,6 +395,19 @@ export default function Home() {
                     <MdEmojiEvents className='h-4 w-4 text-amber-600' />
                     <div>Tournament</div>
                   </button>
+                  <button
+                    onClick={() => setPage(15)}
+                    type='button'
+                    className={clsx(
+                      "flex items-center gap-1.5 px-3 py-2 cursor-pointer bg-gray-200/70 rounded-md border",
+                      {
+                        "bg-white": page === 15,
+                      },
+                    )}
+                  >
+                    <FaLock className='h-4 w-4 text-gray-700' />
+                    <div>Locker</div>
+                  </button>
                 </div>
               </div>
             </div>
@@ -436,6 +450,7 @@ export default function Home() {
           {page === 12 && <UtangList />}
           {page === 13 && <Membership />}
           {page === 14 && <Tournament />}
+          {page === 15 && <Locker />}
 
           <br />
           <DailyRevenue />
