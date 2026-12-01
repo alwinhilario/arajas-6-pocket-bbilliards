@@ -122,6 +122,7 @@ export default function Membership() {
                 redeemedFreeHours: 0,
                 discountClaimsSinceReset: 0,
                 freeHourClaimsSinceReset: 0,
+                rewardAuditLog: [],
               }
             : user,
         ),
@@ -284,7 +285,12 @@ export default function Membership() {
                       <Button
                         // size='sm'
                         variant='destructive'
-                        disabled={user.stamps === 0}
+                        disabled={
+                          user.stamps === 0 &&
+                          (user.rewardAuditLog?.length || 0) === 0 &&
+                          (user.redeemedDiscounts || 0) === 0 &&
+                          (user.redeemedFreeHours || 0) === 0
+                        }
                         onClick={() => setConfirmation({ kind: "resetStamps", user })}
                         className='cursor-pointer px-3'
                       >
@@ -314,7 +320,7 @@ export default function Membership() {
               {confirmation?.kind === "delete"
                 ? `This will permanently delete ${confirmation.user.name} and their membership records.`
                 : confirmation?.kind === "resetStamps"
-                  ? `This resets ${confirmation.user.name}'s stamps and claimed reward counts to zero.`
+                  ? `This resets ${confirmation.user.name}'s stamps, claimed reward counts, and redemption log.`
                   : confirmation
                     ? `${confirmation.user.name}'s stamp balance will stay the same. This reward can only be claimed once per earned stamp milestone.`
                     : ""}
