@@ -1,6 +1,10 @@
+import { INVENTORY_OPTS } from "@/app/constants";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import storage, { onStorageChange } from "@/lib/localforage";
 import type { TLockerPaymentRecord } from "@/lib/locker-utils";
 import { convertCurrency } from "@/lib/utils";
+import React from "react";
+import { TInventoryList } from "../tables/types";
 
 export default function DailyReport({ data }: { data: any }) {
   const orders = Array.isArray(data?.orders) ? data.orders : [];
@@ -13,6 +17,20 @@ export default function DailyReport({ data }: { data: any }) {
     ? data.lockerPayments
     : [];
 
+  const [inventoryList, setInventoryList] = React.useState([]);
+
+  React.useEffect(() => {
+    const load = async () => {
+      const data = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
+      setInventoryList(data);
+    };
+
+    load();
+    return onStorageChange("inventory_list", () => {
+      load();
+    });
+  }, []);
+
   return (
     <div className='space-y-8'>
       {/* Orders */}
@@ -23,6 +41,7 @@ export default function DailyReport({ data }: { data: any }) {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>Item</TableHead>
               <TableHead>Amount</TableHead>
               <TableHead>MOP</TableHead>
               <TableHead>Remarks</TableHead>
@@ -31,15 +50,20 @@ export default function DailyReport({ data }: { data: any }) {
           </TableHeader>
 
           <TableBody>
-            {orders.map((row: any) => (
-              <TableRow key={row.id}>
-                <TableCell>{row.name}</TableCell>
-                <TableCell>₱{row.amount}</TableCell>
-                <TableCell>{row.mop || "-"}</TableCell>
-                <TableCell>{row.remarks || "-"}</TableCell>
-                <TableCell>{row.date}</TableCell>
-              </TableRow>
-            ))}
+            {orders.map((row: any) => {
+              const findItem = inventoryList?.find((x) => x?.value === row?.item);
+
+              return (
+                <TableRow key={row.id}>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>{findItem?.label || "N/A"}</TableCell>
+                  <TableCell>₱{row.amount}</TableCell>
+                  <TableCell>{row.mop || "-"}</TableCell>
+                  <TableCell>{row.remarks || "-"}</TableCell>
+                  <TableCell>{row.date}</TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </section>
