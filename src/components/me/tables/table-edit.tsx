@@ -26,6 +26,7 @@ import {
   resetMembershipStamps,
 } from "@/lib/membership-rewards";
 import type { MembershipReward } from "@/lib/membership-rewards";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
 dayjs.extend(duration);
 dayjs.extend(customParseFormat);
@@ -74,7 +75,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
   const [inventoryOpts, setInventoryOpts] = React.useState<TInventoryList>([]);
   const [membershipUsers, setMembershipUsers] = React.useState<TMembershipUserList>([]);
   const [saveError, setSaveError] = React.useState("");
-  const [showMembershipSection, setShowMembershipSection] = React.useState(true);
+  const [showMembershipSection, setShowMembershipSection] = React.useState(false);
 
   React.useEffect(() => {
     const load = async () => {
@@ -206,12 +207,16 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                   <span className='font-semibold'>Membership</span>
                   <Button
                     type='button'
-                    size='sm'
                     variant='ghost'
                     onClick={() => setShowMembershipSection((visible) => !visible)}
                     aria-expanded={showMembershipSection}
+                    className='cursor-pointer'
                   >
-                    {showMembershipSection ? "Hide membership" : "Show membership"}
+                    {showMembershipSection ? (
+                      <ChevronUpIcon className='h-6 w-6' />
+                    ) : (
+                      <ChevronDownIcon className='h-6 w-6' />
+                    )}
                   </Button>
                 </div>
                 {showMembershipSection && (
