@@ -22,6 +22,7 @@ import {
   MEMBERSHIP_DISCOUNT_STAMP_GOAL,
   MEMBERSHIP_FREE_HOUR_STAMP_GOAL,
 } from "@/lib/membership-rewards";
+import clsx from "clsx";
 
 const STORAGE_KEY = "membership_users";
 
@@ -212,11 +213,25 @@ export default function Membership() {
                       })}
                     </div>
                     <div className='flex flex-wrap gap-2 text-xs'>
-                      <span className='rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900'>
-                        ₱50 discounts available: {rewards.discounts}
+                      <span
+                        className={clsx("rounded font-semibold px-2.5 py-1 ", {
+                          "text-white bg-green-500": rewards.discounts > 0,
+                          "border-dashed border-gray-500 border": rewards.discounts <= 0,
+                        })}
+                      >
+                        {rewards.discounts > 0
+                          ? `₱50 discounts - Redeemable`
+                          : "₱50 discounts - Not Redeemable (10 stamps)"}
                       </span>
-                      <span className='rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900'>
-                        Free hours available: {rewards.freeHours}
+                      <span
+                        className={clsx("rounded font-semibold px-2.5 py-1 ", {
+                          "text-white bg-green-500": rewards.freeHours > 0,
+                          "border-dashed border-gray-500 border": rewards.freeHours <= 0,
+                        })}
+                      >
+                        {rewards.freeHours > 0
+                          ? `Free 1 hour - Redeemable`
+                          : "Free 1 hour - Not Redeemable (15 stamps)"}
                       </span>
                     </div>
                     {redemptionAudit.length > 0 ? (
@@ -232,7 +247,7 @@ export default function Membership() {
                           </span>
                         ))}
                       </div>
-                    ) : (claimedDiscounts > 0 || claimedFreeHours > 0) ? (
+                    ) : claimedDiscounts > 0 || claimedFreeHours > 0 ? (
                       <div className='flex flex-wrap gap-2 text-xs'>
                         {claimedDiscounts > 0 && (
                           <span className='rounded bg-emerald-100 px-2 py-1 font-semibold text-emerald-900'>
@@ -371,30 +386,30 @@ export default function Membership() {
                     </div>
                     {user.phone && <p className='text-sm text-muted-foreground'>{user.phone}</p>}
                     <div className='mt-1 flex flex-wrap gap-1'>
-                      {redemptionAudit.length > 0
-                        ? redemptionAudit.map((entry, index) => (
-                            <span
-                              key={`${entry.redeemedAt}-${entry.reward}-${index}`}
-                              className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'
-                            >
-                              Redeemed {entry.reward === "discount" ? "₱50" : "free hour"} ·{" "}
-                              {dayjs(entry.redeemedAt).format("MMM D")}
+                      {redemptionAudit.length > 0 ? (
+                        redemptionAudit.map((entry, index) => (
+                          <span
+                            key={`${entry.redeemedAt}-${entry.reward}-${index}`}
+                            className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'
+                          >
+                            Redeemed {entry.reward === "discount" ? "₱50" : "free hour"} ·{" "}
+                            {dayjs(entry.redeemedAt).format("MMM D")}
+                          </span>
+                        ))
+                      ) : (
+                        <>
+                          {claimedDiscounts > 0 && (
+                            <span className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'>
+                              Claimed ₱50 × {claimedDiscounts}
                             </span>
-                          ))
-                        : (
-                            <>
-                              {claimedDiscounts > 0 && (
-                                <span className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'>
-                                  Claimed ₱50 × {claimedDiscounts}
-                                </span>
-                              )}
-                              {claimedFreeHours > 0 && (
-                                <span className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'>
-                                  Claimed free hour × {claimedFreeHours}
-                                </span>
-                              )}
-                            </>
                           )}
+                          {claimedFreeHours > 0 && (
+                            <span className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'>
+                              Claimed free hour × {claimedFreeHours}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className='flex flex-wrap items-center gap-2'>
