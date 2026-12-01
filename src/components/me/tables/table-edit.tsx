@@ -202,13 +202,15 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
         <div className='flex flex-col gap-3 flex-1'>
           <div className='space-y-3'>
             {!withPayment && (
-              <div className='rounded-md border p-3'>
+              <div
+                className='rounded-md border p-3 cursor-pointer'
+                onClick={() => setShowMembershipSection((visible) => !visible)}
+              >
                 <div className='flex items-center justify-between gap-2'>
                   <span className='font-semibold'>Membership</span>
                   <Button
                     type='button'
                     variant='ghost'
-                    onClick={() => setShowMembershipSection((visible) => !visible)}
                     aria-expanded={showMembershipSection}
                     className='cursor-pointer'
                   >
@@ -221,7 +223,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                 </div>
                 {showMembershipSection && (
                   <div className='mt-2 space-y-2'>
-                    <label className='block space-y-1'>
+                    <label className='block space-y-1' onClick={(e) => e.stopPropagation()}>
                       {/* <span className='font-semibold'>Membership user</span> */}
                       <InputSelect
                         value={state.membership_user_id}
@@ -252,45 +254,47 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                         <div className='flex flex-wrap gap-2'>
                           <Button
                             type='button'
-                            size='sm'
                             variant={state.membership_reward === "discount" ? "default" : "outline"}
                             disabled={
                               hasExistingMembershipReward ||
                               !availableRewards ||
-                              availableRewards.discounts <= 0 ||
-                              state.membership_reward === "discount"
+                              availableRewards.discounts <= 0
+                              // state.membership_reward === "discount"
                             }
-                            onClick={() =>
-                              setState((previous) => ({ ...previous, membership_reward: "discount" }))
-                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setState((previous) => ({ ...previous, membership_reward: "discount" }));
+                            }}
+                            className='cursor-pointer'
                           >
                             Discount ₱50
                           </Button>
                           <Button
                             type='button'
-                            size='sm'
                             variant={state.membership_reward === "free_hour" ? "default" : "outline"}
+                            className='cursor-pointer'
                             disabled={
                               hasExistingMembershipReward ||
                               !availableRewards ||
-                              availableRewards.freeHours <= 0 ||
-                              state.membership_reward === "free_hour"
+                              availableRewards.freeHours <= 0
+                              // state.membership_reward === "free_hour"
                             }
-                            onClick={() =>
-                              setState((previous) => ({ ...previous, membership_reward: "free_hour" }))
-                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setState((previous) => ({ ...previous, membership_reward: "free_hour" }));
+                            }}
                           >
-                            Free hour
+                            Free 1 hour
                           </Button>
                         </div>
                       </div>
                     )}
-                    {state.membership_reward && (
+                    {/* {state.membership_reward && (
                       <div className='rounded bg-amber-100 px-2 py-1 text-sm font-semibold text-amber-900'>
                         {hasExistingMembershipReward ? "Claimed: " : "Selected reward: "}
                         {state.membership_reward === "discount" ? "₱50 discount" : "Free hour"}
                       </div>
-                    )}
+                    )} */}
                   </div>
                 )}
               </div>
