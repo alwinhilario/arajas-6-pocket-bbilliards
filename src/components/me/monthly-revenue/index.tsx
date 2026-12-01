@@ -113,18 +113,27 @@ export default function MonthlyRevenue() {
       const startDate = dayjs("2026-07-01");
       const now = dayjs();
 
-      const [orders, expenses, tableHistory, pendingPayment, plasada, bale, utang, paidPendingPayments, lockers] =
-        await Promise.all([
-          readStorageList<TOtherOrdersOpts[number]>("other_orders"),
-          readStorageList<TOutList[number]>("out_list"),
-          readStorageList<TTableOpts[number]>("all_tables_list"),
-          readStorageList<TOtherOrdersOpts[number]>("pending_payment"),
-          readStorageList<TOutList[number]>("plasada_list"),
-          readStorageList<TBaleList[number]>("bale_list"),
-          readStorageList<TUtangList[number]>("utang_list"),
-          readStorageList<TPaidPendingPaymentList[number]>(PAID_PENDING_PAYMENT_STORAGE_KEY),
-          readStorageList<TLockerList[number]>(LOCKER_STORAGE_KEY),
-        ]);
+      const [
+        orders,
+        expenses,
+        tableHistory,
+        pendingPayment,
+        plasada,
+        bale,
+        utang,
+        paidPendingPayments,
+        lockers,
+      ] = await Promise.all([
+        readStorageList<TOtherOrdersOpts[number]>("other_orders"),
+        readStorageList<TOutList[number]>("out_list"),
+        readStorageList<TTableOpts[number]>("all_tables_list"),
+        readStorageList<TOtherOrdersOpts[number]>("pending_payment"),
+        readStorageList<TOutList[number]>("plasada_list"),
+        readStorageList<TBaleList[number]>("bale_list"),
+        readStorageList<TUtangList[number]>("utang_list"),
+        readStorageList<TPaidPendingPaymentList[number]>(PAID_PENDING_PAYMENT_STORAGE_KEY),
+        readStorageList<TLockerList[number]>(LOCKER_STORAGE_KEY),
+      ]);
       const lockerPayments = flattenLockerPayments(lockers);
       const months: MonthBreakdown[] = [];
 
@@ -464,7 +473,7 @@ export default function MonthlyRevenue() {
     <Card className='space-y-5 p-5'>
       <h2 className='mb-2 text-lg font-bold'>Monthly Breakdown</h2>
 
-      <div className='max-h-72.5 overflow-y-auto relative -mx-5'>
+      <div className=''>
         <Table>
           <TableHeader className='bg-gray-100/80'>
             <TableRow>

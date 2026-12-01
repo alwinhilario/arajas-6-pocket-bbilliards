@@ -1,5 +1,6 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { TLockerPaymentRecord } from "@/lib/locker-utils";
+import { convertCurrency } from "@/lib/utils";
 
 export default function DailyReport({ data }: { data: any }) {
   const orders = Array.isArray(data?.orders) ? data.orders : [];
@@ -8,7 +9,9 @@ export default function DailyReport({ data }: { data: any }) {
   const plasada = Array.isArray(data?.plasada) ? data.plasada : [];
   const tableHistory = Array.isArray(data?.tableHistory) ? data.tableHistory : [];
   const pendingPayment = Array.isArray(data?.pendingPayment) ? data.pendingPayment : [];
-  const lockerPayments: TLockerPaymentRecord[] = Array.isArray(data?.lockerPayments) ? data.lockerPayments : [];
+  const lockerPayments: TLockerPaymentRecord[] = Array.isArray(data?.lockerPayments)
+    ? data.lockerPayments
+    : [];
 
   return (
     <div className='space-y-8'>
@@ -133,6 +136,7 @@ export default function DailyReport({ data }: { data: any }) {
                 <TableHead>Time Out</TableHead>
                 <TableHead>Hours</TableHead>
                 <TableHead>Rate</TableHead>
+                <TableHead>MOP</TableHead>
                 <TableHead>Others</TableHead>
                 <TableHead>Total</TableHead>
                 <TableHead>Remarks</TableHead>
@@ -142,32 +146,46 @@ export default function DailyReport({ data }: { data: any }) {
             <TableBody>
               {tableHistory.map((row: any) => {
                 const others = Array.isArray(row.others) ? row.others : [];
+                console.log(row.mop);
                 return (
-                <TableRow key={row.id}>
-                  <TableCell>{row.label}</TableCell>
-                  <TableCell>{row.in}</TableCell>
-                  <TableCell>{row.out}</TableCell>
-                  <TableCell>{row.hours}</TableCell>
-                  <TableCell>₱{row.table_rates}</TableCell>
+                  <TableRow key={row.id}>
+                    <TableCell>{row.label}</TableCell>
+                    <TableCell>{row.in}</TableCell>
+                    <TableCell>{row.out}</TableCell>
+                    <TableCell>{row.hours}</TableCell>
+                    <TableCell>₱{row.table_rates}</TableCell>
+                    <TableCell className='uppercase'>
+                      {(() => {
+                        return Array.isArray(row.mop)
+                          ? row?.mop
+                              ?.filter((m: any) => m?.label && m?.amount)
+                              ?.map(
+                                (m: string) =>
+                                  `${m?.label} (${convertCurrency(parseFloat(m?.amount), false)})`,
+                              )
+                              ?.join(", ") || "-"
+                          : "-";
+                      })()}
+                    </TableCell>
 
-                  <TableCell className='min-w-40'>
-                    {others.length ? (
-                      <div className='space-y-1'>
-                        {others.map((o: any, i: number) => (
-                          <div key={i}>
-                            {o.item} - ₱{o.amount}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      "-"
-                    )}
-                  </TableCell>
+                    <TableCell className='min-w-40'>
+                      {others.length ? (
+                        <div className='space-y-1'>
+                          {others.map((o: any, i: number) => (
+                            <div key={i}>
+                              {o.item} - ₱{o.amount}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        "-"
+                      )}
+                    </TableCell>
 
-                  <TableCell className='font-medium'>₱{row.amount}</TableCell>
+                    <TableCell className='font-medium'>₱{row.amount}</TableCell>
 
-                  <TableCell>{row.remarks || "-"}</TableCell>
-                </TableRow>
+                    <TableCell>{row.remarks || "-"}</TableCell>
+                  </TableRow>
                 );
               })}
             </TableBody>
