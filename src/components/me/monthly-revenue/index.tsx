@@ -56,8 +56,12 @@ const getMonthTotals = (month: MonthBreakdown) => {
   const totalTableRates = sumAmounts(month.filteredTableHistory);
   const totalPlasada = sumAmounts(month.filteredPlasada);
   const totalBale = sumAmounts(month.filteredBale);
+  const paidUtang = month.filteredUtang.filter((entry) => Boolean(entry.paidAt));
+  const unpaidUtang = month.filteredUtang.filter((entry) => !entry.paidAt);
+  const totalUtangPaid = sumAmounts(paidUtang.map((entry) => ({ amount: entry.paidAmount ?? entry.amount })));
+  const totalUtangUnpaid = sumAmounts(unpaidUtang);
   const totalUtangIssued = sumAmounts(month.filteredUtang);
-  const totalUtang = sumAmounts(month.filteredUtang.filter((entry) => !entry.paidAt));
+  const totalUtang = totalUtangIssued;
   const totalUtangPayments = sumAmounts(
     month.filteredUtangPayments.map((entry) => ({ amount: entry.paidAmount ?? entry.amount })),
   );
@@ -76,6 +80,8 @@ const getMonthTotals = (month: MonthBreakdown) => {
     totalAmount,
     totalPendingPayments,
     totalBale,
+    totalUtangPaid,
+    totalUtangUnpaid,
     totalUtang,
     totalExpenses,
     totalIncome: totalAmount - totalExpenses - totalBale - totalUtangIssued + totalUtangPayments,
@@ -414,6 +420,8 @@ export default function MonthlyRevenue() {
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL AMOUNT</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL PENDING PAYMENTS</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL BALE</TableHead>
+              <TableHead className='font-bold px-2 text-gray-600'>PAID UTANG</TableHead>
+              <TableHead className='font-bold px-2 text-gray-600'>UNPAID UTANG</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL UTANG</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL EXPENSES</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL INCOME</TableHead>
@@ -440,6 +448,12 @@ export default function MonthlyRevenue() {
                     <TableCell className='font-bold text-blue-500'>
                       -{convertCurrency(totals.totalBale, false)}
                     </TableCell>
+                    <TableCell className='font-bold text-green-500'>
+                      +{convertCurrency(totals.totalUtangPaid, false)}
+                    </TableCell>
+                    <TableCell className='font-bold text-red-500'>
+                      -{convertCurrency(totals.totalUtangUnpaid, false)}
+                    </TableCell>
                     <TableCell className='font-bold text-blue-500'>
                       -{convertCurrency(totals.totalUtang, false)}
                     </TableCell>
@@ -465,7 +479,7 @@ export default function MonthlyRevenue() {
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={11} className='text-center pt-5 text-gray-400'>
+                <TableCell colSpan={13} className='text-center pt-5 text-gray-400'>
                   No data found...
                 </TableCell>
               </TableRow>
@@ -487,7 +501,7 @@ export default function MonthlyRevenue() {
             <DialogTitle>
               {selectedExpense
                 ? `${selectedExpense.label || "Expense"} Audit`
-                  : `${selectedMonth?.label} Expense Audits`}
+                : `${selectedMonth?.label} Expense Audits`}
             </DialogTitle>
             <DialogDescription>
               {selectedExpense ? (
@@ -648,7 +662,9 @@ export default function MonthlyRevenue() {
                                 <TableCell className='text-right font-semibold text-green-500'>
                                   {convertCurrency(item.currentAmount)}
                                 </TableCell>
-                                <TableCell>{item.utang ? (item.utang.paidAt ? "Paid" : "Unpaid") : "—"}</TableCell>
+                                <TableCell>
+                                  {item.utang ? (item.utang.paidAt ? "Paid" : "Unpaid") : "—"}
+                                </TableCell>
                                 <TableCell className='text-right'>
                                   {item.expense && hasIncome && (
                                     <Button size='sm' onClick={() => setSelectedExpense(item.expense)}>
