@@ -236,8 +236,7 @@ export default function Locker() {
     const query = search.trim().toLowerCase();
     if (!query) return lockers;
     return lockers.filter(
-      (item) =>
-        item.userName.toLowerCase().includes(query) || item.lockerNo.toLowerCase().includes(query),
+      (item) => item.userName.toLowerCase().includes(query) || item.lockerNo.toLowerCase().includes(query),
     );
   }, [lockers, search]);
 
@@ -344,12 +343,10 @@ export default function Locker() {
               <div className='space-y-3'>
                 <div className='flex items-center justify-between rounded-md border bg-muted/40 p-3 text-xs'>
                   <span className='text-muted-foreground'>Current Deadline:</span>
-                  <span className='font-semibold'>
-                    {currentPaymentDeadline.format("MMM DD, YYYY")}
-                  </span>
+                  <span className='font-semibold'>{currentPaymentDeadline.format("MMM DD, YYYY")}</span>
                 </div>
 
-                <label className='block space-y-1'>
+                {/* <label className='block space-y-1'>
                   <span className='font-semibold'>How Many Months</span>
                   <Input
                     type='number'
@@ -366,7 +363,7 @@ export default function Locker() {
                       }
                     }}
                   />
-                </label>
+                </label> */}
 
                 <div className='space-y-1'>
                   <div className='font-semibold'>New Deadline After Payment</div>
@@ -442,9 +439,7 @@ export default function Locker() {
                     <DialogDescription>
                       Created {dayjs(detailsLocker.createdDate).format("MMM DD, YYYY")} · Next Deadline:{" "}
                       {billing.nextDeadline.format("MMM DD, YYYY")} ·{" "}
-                      {billing.daysDelayed > 0
-                        ? `${formatDays(billing.daysDelayed)} delayed`
-                        : "On time"}
+                      {billing.daysDelayed > 0 ? `${formatDays(billing.daysDelayed)} delayed` : "On time"}
                     </DialogDescription>
                   </DialogHeader>
 
@@ -461,9 +456,7 @@ export default function Locker() {
                     </div>
                     <div className='rounded-md border bg-gray-50 p-3'>
                       <div className='text-xs text-muted-foreground'>Next Deadline</div>
-                      <div className='text-base font-bold'>
-                        {billing.nextDeadline.format("MMM DD, YYYY")}
-                      </div>
+                      <div className='text-base font-bold'>{billing.nextDeadline.format("MMM DD, YYYY")}</div>
                     </div>
                     <div className='rounded-md border bg-gray-50 p-3'>
                       <div className='text-xs text-muted-foreground'>Days Delayed</div>
@@ -514,9 +507,7 @@ export default function Locker() {
                           <TableBody>
                             {history.map((payment) => (
                               <TableRow key={payment.id}>
-                                <TableCell>
-                                  {dayjs(payment.paidAt).format("MMM DD, YYYY hh:mm A")}
-                                </TableCell>
+                                <TableCell>{dayjs(payment.paidAt).format("MMM DD, YYYY hh:mm A")}</TableCell>
                                 <TableCell>{formatMonths(payment.months)}</TableCell>
                                 <TableCell>
                                   {dayjs(payment.coveredFrom).format("MMM DD, YYYY")} →{" "}
@@ -580,8 +571,8 @@ export default function Locker() {
           <DialogHeader>
             <DialogTitle>Delete locker?</DialogTitle>
             <DialogDescription>
-              This will permanently remove {lockerToDelete?.userName} (Locker #{lockerToDelete?.lockerNo})
-              and its payment history.
+              This will permanently remove {lockerToDelete?.userName} (Locker #{lockerToDelete?.lockerNo}) and
+              its payment history.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -683,9 +674,7 @@ export default function Locker() {
                       #{entry.lockerNo}
                     </Badge>
                   </TableCell>
-                  <TableCell className='px-3'>
-                    {dayjs(entry.createdDate).format("MMM DD, YYYY")}
-                  </TableCell>
+                  <TableCell className='px-3'>{dayjs(entry.createdDate).format("MMM DD, YYYY")}</TableCell>
                   <TableCell className='px-3'>
                     <span
                       className={clsx("font-medium", {
@@ -722,11 +711,7 @@ export default function Locker() {
                   </TableCell>
                   <TableCell className='px-3'>
                     <div className='flex flex-wrap items-center justify-end gap-2'>
-                      <Button
-                        size='sm'
-                        className='cursor-pointer'
-                        onClick={() => openPaymentModal(entry)}
-                      >
+                      <Button size='sm' className='cursor-pointer' onClick={() => openPaymentModal(entry)}>
                         <FaMoneyBillWave className='h-3.5 w-3.5' />
                         Proceed to Payment
                       </Button>

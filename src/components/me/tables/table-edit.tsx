@@ -7,9 +7,9 @@ import customParseFormat from "dayjs/plugin/customParseFormat";
 import duration from "dayjs/plugin/duration";
 import { InputSelect } from "../../ui/input-select";
 import { isEmpty } from "lodash";
-import { HOURLY_RATE, INVENTORY_OPTS, MID_THRESHOLD_RATE } from "@/app/constants";
+import { INVENTORY_OPTS } from "@/app/constants";
 import { Textarea } from "@/components/ui/textarea";
-import { TInventoryList, TMembershipUserList, TTableOptsData } from "./types";
+import { TInventoryList, TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { capitalizeFirstLetter } from "../other-orders/other-order";
 import { HiSparkles } from "react-icons/hi2";
@@ -18,12 +18,15 @@ import clsx from "clsx";
 import Payment from "../payment";
 import { combineOutTime, getEffectiveOutTime, getTableDuration } from "./time-utils";
 import {
-  applyMembershipRewardToRate,
-  claimMembershipReward,
+  calculateTableRate,
   getAvailableMembershipRewards,
+  getPaidTableHours,
+  getReservedMembershipRewards,
+  getTableHourlyRate,
+  getTableMembershipRewards,
+  isWithinMemberPromoHours,
   MEMBERSHIP_USERS_STORAGE_KEY,
-  releaseMembershipReward,
-  resetMembershipStamps,
+  normalizeMembershipUser,
 } from "@/lib/membership-rewards";
 import type { MembershipReward } from "@/lib/membership-rewards";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
@@ -48,7 +51,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
     status: "",
     membership_user_id: "",
     membership_user_name: "",
-    membership_reward: undefined as MembershipReward | undefined,
+    membership_rewards: [] as MembershipReward[],
     is_happy_hour: "",
     table_rates: "",
     hours: "",
@@ -74,35 +77,75 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
 
   const [inventoryOpts, setInventoryOpts] = React.useState<TInventoryList>([]);
   const [membershipUsers, setMembershipUsers] = React.useState<TMembershipUserList>([]);
+  const [activeTables, setActiveTables] = React.useState<TTableOpts>([]);
   const [saveError, setSaveError] = React.useState("");
-  const [showMembershipSection, setShowMembershipSection] = React.useState(false);
+  const [showMembershipSection, setShowMembershipSection] = React.useState(
+    Boolean(currentTable?.membership_user_id || getTableMembershipRewards(currentTable).length > 0),
+  );
 
   React.useEffect(() => {
     const load = async () => {
       const data2 = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
       setInventoryOpts(data2);
       setMembershipUsers((await storage.getItem<TMembershipUserList>(MEMBERSHIP_USERS_STORAGE_KEY)) || []);
+      setActiveTables(((await storage.getItem<TTableOpts>("tables")) || []) as TTableOpts);
     };
 
     void load();
-    return onStorageChange(MEMBERSHIP_USERS_STORAGE_KEY, (key, value) => {
-      if (Array.isArray(value)) setMembershipUsers(value as TMembershipUserList);
-      else void load();
+    return onStorageChange([MEMBERSHIP_USERS_STORAGE_KEY, "tables"], (key, value) => {
+      if (key === MEMBERSHIP_USERS_STORAGE_KEY && Array.isArray(value)) {
+        setMembershipUsers(value as TMembershipUserList);
+      } else if (key === "tables" && Array.isArray(value)) {
+        setActiveTables(value as TTableOpts);
+      } else {
+        void load();
+      }
     });
   }, []);
 
   const d = getTableDuration(state.in, state.out);
   const ref = React.useRef(false);
-  const hasExistingMembershipReward = Boolean(currentTable?.membership_reward);
-  const selectedMember = membershipUsers.find((user) => user.id === state.membership_user_id);
-  const availableRewards = selectedMember ? getAvailableMembershipRewards(selectedMember) : null;
+  const existingRewards = getTableMembershipRewards(currentTable);
+  const isRewardsSettled = Boolean(currentTable?.membership_rewards_settled);
+  const hasExistingDiscount = isRewardsSettled && existingRewards.includes("discount");
+  const hasExistingFreeHour = isRewardsSettled && existingRewards.includes("free_hour");
+  const hasExistingMembershipReward = isRewardsSettled;
+  const normalizedMembershipUsers = React.useMemo(
+    () => membershipUsers.map(normalizeMembershipUser),
+    [membershipUsers],
+  );
+  const selectedMember = normalizedMembershipUsers.find(
+    (user) => user.id === state.membership_user_id,
+  );
+  const reservedRewards = selectedMember
+    ? getReservedMembershipRewards(selectedMember.id, activeTables, currentTable?.id)
+    : { discounts: 0, freeHours: 0 };
+  const availableRewards = selectedMember
+    ? getAvailableMembershipRewards(selectedMember, reservedRewards)
+    : null;
+  const isMemberPromoRate = Boolean(state.membership_user_id) && isWithinMemberPromoHours(state.in);
+  const activeHourlyRate = getTableHourlyRate(state.in, state.membership_user_id);
+  const paidHoursCount = getPaidTableHours(state.in, state.out, state.membership_rewards);
+  const previewTableRate =
+    state.out || state.is_happy_hour
+      ? calculateTableRate({
+          inValue: state.in,
+          outValue: state.out,
+          isHappyHour: state.is_happy_hour,
+          membershipUserId: state.membership_user_id || currentTable?.membership_user_id,
+          rewards: state.membership_rewards,
+        })
+      : 0;
   const membershipOptions = React.useMemo(
     () =>
-      membershipUsers.map((user) => ({
-        value: user.id,
-        label: `${user.name}${user.phone ? ` · ${user.phone}` : ""} · ${user.stamps} stamps`,
-      })),
-    [membershipUsers],
+      normalizedMembershipUsers.map((user) => {
+        const remainingHours = user.remainingFreeHours || 0;
+        return {
+          value: user.id,
+          label: `${user.name}${user.phone ? ` · ${user.phone}` : ""} · ${user.stamps} stamps · ${remainingHours} remaining ${remainingHours === 1 ? "hr" : "hrs"}`,
+        };
+      }),
+    [normalizedMembershipUsers],
   );
 
   const result = React.useMemo(() => {
@@ -144,9 +187,9 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
       diff: currentTable?.diff,
       table_rates: currentTable?.table_rates,
       remarks: currentTable?.remarks,
-      membership_user_id: currentTable?.membership_reward ? currentTable.membership_user_id || "" : "",
-      membership_user_name: currentTable?.membership_reward ? currentTable.membership_user_name || "" : "",
-      membership_reward: currentTable?.membership_reward,
+      membership_user_id: currentTable?.membership_user_id || "",
+      membership_user_name: currentTable?.membership_user_name || "",
+      membership_rewards: getTableMembershipRewards(currentTable),
       is_happy_hour: currentTable?.is_happy_hour,
       status: currentTable?.status,
     }));
@@ -207,7 +250,29 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                 onClick={() => setShowMembershipSection((visible) => !visible)}
               >
                 <div className='flex items-center justify-between gap-2'>
-                  <span className='font-semibold'>Membership</span>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <span className='font-semibold'>Membership</span>
+                    {selectedMember && (
+                      <>
+                        <span className='rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700'>
+                          {selectedMember.name}
+                        </span>
+                        <span
+                          className={clsx("rounded px-2 py-0.5 text-xs font-semibold", {
+                            "bg-emerald-100 text-emerald-800": (availableRewards?.freeHours ?? 0) > 0,
+                            "bg-slate-100 text-slate-600": (availableRewards?.freeHours ?? 0) <= 0,
+                          })}
+                        >
+                          Remaining hours: {availableRewards?.freeHours ?? 0}
+                        </span>
+                      </>
+                    )}
+                    {isMemberPromoRate && (
+                      <span className='rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800'>
+                        ₱120/hr (9AM–3PM)
+                      </span>
+                    )}
+                  </div>
                   <Button
                     type='button'
                     variant='ghost'
@@ -222,8 +287,8 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                   </Button>
                 </div>
                 {showMembershipSection && (
-                  <div className='mt-2 space-y-2'>
-                    <label className='block space-y-1' onClick={(e) => e.stopPropagation()}>
+                  <div className='mt-2 space-y-2' onClick={(e) => e.stopPropagation()}>
+                    <label className='block space-y-1'>
                       {/* <span className='font-semibold'>Membership user</span> */}
                       <InputSelect
                         value={state.membership_user_id}
@@ -236,34 +301,66 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                         disabled={hasExistingMembershipReward}
                         onValueChange={(userId) => {
                           const member = membershipUsers.find((user) => user.id === userId);
-                          setState((previous) => ({
-                            ...previous,
-                            membership_user_id: member?.id || "",
-                            membership_user_name: member?.name || "",
-                            membership_reward: undefined,
-                          }));
+                          setState((previous) => {
+                            let nextOut = previous.out;
+                            if (previous.membership_rewards.includes("free_hour") && !hasExistingFreeHour) {
+                              if (previous.out && dayjs(previous.out).isValid()) {
+                                const reduced = dayjs(previous.out).subtract(1, "hour");
+                                nextOut =
+                                  reduced.diff(dayjs(previous.in), "second") <= 0
+                                    ? ""
+                                    : reduced.format("YYYY/MM/DD HH:mm:ss");
+                              }
+                            }
+                            return {
+                              ...previous,
+                              out: nextOut,
+                              membership_user_id: member?.id || "",
+                              membership_user_name: member?.name || "",
+                              membership_rewards: [],
+                            };
+                          });
                         }}
                       />
                     </label>
                     {selectedMember && (
                       <div className='space-y-2'>
-                        {/* <p className='text-sm font-medium'>{selectedMember.name}</p> */}
-                        {/* <p className='text-sm text-muted-foreground'>
-                          {selectedMember.stamps} {selectedMember.stamps === 1 ? "stamp" : "stamps"}
-                        </p> */}
+                        <div className='flex flex-wrap items-center gap-2 text-xs'>
+                          <span
+                            className={clsx("rounded px-2 py-0.5 font-semibold", {
+                              "bg-emerald-100 text-emerald-800": (availableRewards?.freeHours ?? 0) > 0,
+                              "bg-slate-100 text-slate-600": (availableRewards?.freeHours ?? 0) <= 0,
+                            })}
+                          >
+                            Remaining hours: {availableRewards?.freeHours ?? 0}
+                          </span>
+                          <span className='text-muted-foreground'>
+                            {selectedMember.stamps} {selectedMember.stamps === 1 ? "stamp" : "stamps"} ·{" "}
+                            {isMemberPromoRate
+                              ? `₱${activeHourlyRate}/hr member rate (9AM–3PM)`
+                              : `₱${activeHourlyRate}/hr (₱120/hr if Time-In is 9AM–3PM)`}
+                          </span>
+                        </div>
                         <div className='flex flex-wrap gap-2'>
                           <Button
                             type='button'
-                            variant={state.membership_reward === "discount" ? "default" : "outline"}
+                            variant={state.membership_rewards.includes("discount") ? "default" : "outline"}
                             disabled={
-                              hasExistingMembershipReward ||
-                              !availableRewards ||
-                              availableRewards.discounts <= 0
-                              // state.membership_reward === "discount"
+                              hasExistingDiscount ||
+                              (!state.membership_rewards.includes("discount") &&
+                                (!availableRewards || availableRewards.discounts <= 0))
                             }
                             onClick={(e) => {
                               e.stopPropagation();
-                              setState((previous) => ({ ...previous, membership_reward: "discount" }));
+                              setState((previous) => {
+                                const isSelected = previous.membership_rewards.includes("discount");
+                                return {
+                                  ...previous,
+                                  membership_rewards: isSelected
+                                    ? previous.membership_rewards.filter((reward) => reward !== "discount")
+                                    : [...previous.membership_rewards, "discount"],
+                                };
+                              });
                             }}
                             className='cursor-pointer'
                           >
@@ -271,17 +368,39 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                           </Button>
                           <Button
                             type='button'
-                            variant={state.membership_reward === "free_hour" ? "default" : "outline"}
+                            variant={state.membership_rewards.includes("free_hour") ? "default" : "outline"}
                             className='cursor-pointer'
                             disabled={
-                              hasExistingMembershipReward ||
-                              !availableRewards ||
-                              availableRewards.freeHours <= 0
-                              // state.membership_reward === "free_hour"
+                              hasExistingFreeHour ||
+                              (!state.membership_rewards.includes("free_hour") &&
+                                (!availableRewards || availableRewards.freeHours <= 0))
                             }
                             onClick={(e) => {
                               e.stopPropagation();
-                              setState((previous) => ({ ...previous, membership_reward: "free_hour" }));
+                              setState((previous) => {
+                                const isSelected = previous.membership_rewards.includes("free_hour");
+                                let nextOut = previous.out;
+                                if (!isSelected) {
+                                  const baseOut =
+                                    previous.out && dayjs(previous.out).isValid()
+                                      ? dayjs(previous.out)
+                                      : dayjs(previous.in);
+                                  nextOut = baseOut.add(1, "hour").format("YYYY/MM/DD HH:mm:ss");
+                                } else if (previous.out && dayjs(previous.out).isValid()) {
+                                  const reduced = dayjs(previous.out).subtract(1, "hour");
+                                  nextOut =
+                                    reduced.diff(dayjs(previous.in), "second") <= 0
+                                      ? ""
+                                      : reduced.format("YYYY/MM/DD HH:mm:ss");
+                                }
+                                return {
+                                  ...previous,
+                                  out: nextOut,
+                                  membership_rewards: isSelected
+                                    ? previous.membership_rewards.filter((reward) => reward !== "free_hour")
+                                    : [...previous.membership_rewards, "free_hour"],
+                                };
+                              });
                             }}
                           >
                             Free 1 hour
@@ -289,12 +408,6 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                         </div>
                       </div>
                     )}
-                    {/* {state.membership_reward && (
-                      <div className='rounded bg-amber-100 px-2 py-1 text-sm font-semibold text-amber-900'>
-                        {hasExistingMembershipReward ? "Claimed: " : "Selected reward: "}
-                        {state.membership_reward === "discount" ? "₱50 discount" : "Free hour"}
-                      </div>
-                    )} */}
                   </div>
                 )}
               </div>
@@ -430,7 +543,10 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                 className={"cursor-pointer bg-gray-700"}
                 onClick={() => {
                   setState((prevState) => {
-                    const newTime = dayjs(prevState?.in).add(1, "hour").format("YYYY/MM/DD HH:mm:ss");
+                    const freeHours = prevState.membership_rewards.includes("free_hour") ? 1 : 0;
+                    const newTime = dayjs(prevState?.in)
+                      .add(1 + freeHours, "hour")
+                      .format("YYYY/MM/DD HH:mm:ss");
 
                     return {
                       ...prevState,
@@ -446,7 +562,10 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                 className={"cursor-pointer bg-gray-700"}
                 onClick={() => {
                   setState((prevState) => {
-                    const newTime = dayjs(prevState?.in).add(2, "hour").format("YYYY/MM/DD HH:mm:ss");
+                    const freeHours = prevState.membership_rewards.includes("free_hour") ? 1 : 0;
+                    const newTime = dayjs(prevState?.in)
+                      .add(2 + freeHours, "hour")
+                      .format("YYYY/MM/DD HH:mm:ss");
 
                     return {
                       ...prevState,
@@ -462,7 +581,10 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                 className={"cursor-pointer bg-gray-700"}
                 onClick={() => {
                   setState((prevState) => {
-                    const newTime = dayjs(prevState?.in).add(3, "hour").format("YYYY/MM/DD HH:mm:ss");
+                    const freeHours = prevState.membership_rewards.includes("free_hour") ? 1 : 0;
+                    const newTime = dayjs(prevState?.in)
+                      .add(3 + freeHours, "hour")
+                      .format("YYYY/MM/DD HH:mm:ss");
 
                     return {
                       ...prevState,
@@ -795,9 +917,24 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
           </div>
         </div>
         <br />
-        <div className='flex flex-wrap items-center gap-2 pb-2 text-base'>
-          <div className='w-24 font-semibold'>Total Hours:</div>
-          <div className=''>{result || "0"}</div>
+        <div className='space-y-1 pb-2 text-base'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <div className='w-24 font-semibold'>Total Hours:</div>
+            <div className=''>
+              {result || "0"}
+              {state.membership_rewards.includes("free_hour") && (
+                <span className='ml-2 text-xs font-semibold text-amber-700'>
+                  (includes 1 free hour · {paidHoursCount} paid hr{paidHoursCount === 1 ? "" : "s"})
+                </span>
+              )}
+            </div>
+          </div>
+          {(state.out || state.is_happy_hour) && (
+            <div className='flex flex-wrap items-center gap-2'>
+              <div className='w-24 font-semibold'>Table Rate:</div>
+              <div className='font-bold text-green-600'>₱{previewTableRate}.00</div>
+            </div>
+          )}
         </div>
 
         {saveError && (
@@ -812,81 +949,49 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
             className={"flex-1 cursor-pointer"}
             onClick={async () => {
               setSaveError("");
-              const getBaseAmount = () => {
-                const d = getTableDuration(state.in, state.out);
-
-                let value;
-                const hourlyRate = d.hours * HOURLY_RATE;
-                value = hourlyRate;
-
-                const midRate = d.minutes;
-
-                if (midRate >= 30 && midRate >= 30 + MID_THRESHOLD_RATE) {
-                  value = value + 150;
-                } else if (midRate > MID_THRESHOLD_RATE && midRate <= 30) {
-                  value = value + 100;
-                } else if (midRate >= 30) {
-                  value = value + 100;
-                }
-
-                return value;
-              };
 
               const totalOthers = state?.others?.reduce(
                 (acc, item) => acc + (Number.parseInt(item?.amount || "0", 10) || 0),
                 0,
               );
-              const baseAmount = state?.is_happy_hour ? 750 : getBaseAmount();
-              const $amt = applyMembershipRewardToRate(baseAmount, state.membership_reward);
-              const $amount = $amt > 0 || totalOthers > 0 ? `${($amt || 0) + (totalOthers || 0)}` : "";
-              const reward = state.membership_reward;
+              const selectedRewards = state.membership_rewards;
               const memberId = state.membership_user_id || currentTable?.membership_user_id || "";
-              let claimedReward = false;
+              const $amt =
+                state.out || state.is_happy_hour
+                  ? calculateTableRate({
+                      inValue: state.in,
+                      outValue: state.out,
+                      isHappyHour: state.is_happy_hour,
+                      membershipUserId: memberId,
+                      rewards: selectedRewards,
+                    })
+                  : 0;
+              const $amount = $amt > 0 || totalOthers > 0 ? `${($amt || 0) + (totalOthers || 0)}` : "";
 
               try {
-                if (reward && !memberId) {
+                if (selectedRewards.length > 0 && !memberId) {
                   setSaveError("Select a membership user before applying a reward.");
                   return;
-                }
-
-                if (reward && !currentTable?.membership_reward && !withPayment) {
-                  claimedReward = await claimMembershipReward(memberId, reward, "table");
-                  if (!claimedReward) {
-                    setSaveError("This member no longer has that reward available. Refresh and try again.");
-                    return;
-                  }
                 }
 
                 await onConfirm({
                   ...state,
                   membership_user_id: memberId,
-                  membership_user_name:
-                    selectedMember?.name ||
-                    state.membership_user_name ||
-                    currentTable?.membership_user_name ||
-                    "",
-                  membership_reward: reward || currentTable?.membership_reward,
+                  membership_user_name: memberId
+                    ? selectedMember?.name ||
+                      state.membership_user_name ||
+                      currentTable?.membership_user_name ||
+                      ""
+                    : "",
+                  membership_rewards: selectedRewards,
+                  membership_reward: selectedRewards[0],
+                  membership_rewards_settled: Boolean(currentTable?.membership_rewards_settled),
                   amount: $amount,
                   table_rates: `${$amt}`,
                   id: state?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
                   status: state?.status || "Active",
                 });
-                claimedReward = false;
-                if (reward === "free_hour" && !withPayment) {
-                  try {
-                    const stampsReset = await resetMembershipStamps(memberId);
-                    if (!stampsReset) {
-                      setSaveError("The table was saved, but the member's stamps could not be reset.");
-                    }
-                  } catch (error) {
-                    console.error("The table was saved, but membership stamps could not be reset.", error);
-                    setSaveError("The table was saved, but the member's stamps could not be reset.");
-                  }
-                }
               } catch (error) {
-                if (claimedReward && reward) {
-                  await releaseMembershipReward(memberId, reward);
-                }
                 console.error("Unable to save the table session.", error);
                 setSaveError("Unable to save the session. Please try again.");
               }

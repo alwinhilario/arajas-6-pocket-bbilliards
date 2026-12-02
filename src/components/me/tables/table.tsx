@@ -9,7 +9,7 @@ import { Card } from "../../ui/card";
 import clsx from "clsx";
 import dayjs from "dayjs";
 import { TOtherOrdersOpts, TTableOpts, TTableOptsData } from "./types";
-import { HOURLY_RATE, MID_THRESHOLD_RATE, TABLE_OPTS } from "@/app/constants";
+import { TABLE_OPTS } from "@/app/constants";
 import { MdEdit } from "react-icons/md";
 import { FaCalculator, FaExchangeAlt } from "react-icons/fa";
 import TableTimeout from "./table-timeout";
@@ -20,7 +20,13 @@ import { isEmpty } from "lodash";
 import { convertCurrency } from "@/lib/utils";
 import { IoClose } from "react-icons/io5";
 import { getEffectiveOutTime, getTableDuration } from "./time-utils";
-import { applyMembershipRewardToRate } from "@/lib/membership-rewards";
+import {
+  calculateTableRate,
+  formatPendingRemarksWithMemberName,
+  getTableMembershipRewards,
+  isWithinMemberPromoHours,
+  settleMembershipForPaidTable,
+} from "@/lib/membership-rewards";
 
 dayjs.extend(duration);
 dayjs.extend(customParseFormat);
@@ -194,43 +200,31 @@ export default function Table({
           data={data}
           setIsOpen={setIsOpenTimeout}
           onConfirm={async (dataCb) => {
+            const updatedTable = { ...data, ...dataCb };
+
             if (!data?.out) {
-              const getAmount = () => {
-                if (data?.is_happy_hour) {
-                  return 750;
-                }
+              const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
+              const tableRate = calculateTableRate({
+                inValue: updatedTable.in,
+                outValue: currentTime,
+                isHappyHour: updatedTable?.is_happy_hour,
+                membershipUserId: updatedTable?.membership_user_id,
+                rewards: getTableMembershipRewards(updatedTable),
+              });
 
-                const d = getTableDuration(data.in, dayjs().format("YYYY/MM/DD HH:mm:ss"));
-
-                let value;
-                const hourlyRate = d.hours * HOURLY_RATE;
-                value = hourlyRate;
-
-                const midRate = d.minutes;
-
-                if (midRate > 30 && midRate > 30 + MID_THRESHOLD_RATE) {
-                  value = value + 150;
-                } else if (midRate > MID_THRESHOLD_RATE && midRate < 30) {
-                  value = value + 100;
-                } else if (midRate > 30) {
-                  value = value + 100;
-                }
-
-                return applyMembershipRewardToRate(value, data?.membership_reward);
-              };
-
-              const totalOthers = data?.others?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+              const totalOthers = updatedTable?.others?.reduce(
+                (acc, item) => acc + parseInt(item?.amount || "0"),
+                0,
+              );
 
               const newTables = tables?.map((item) => {
-                const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
-
                 if (item?.value === data?.value) {
                   return {
                     ...item,
+                    ...dataCb,
                     out: currentTime,
-                    amount:
-                      getAmount() > 0 || totalOthers > 0 ? `${(getAmount() || 0) + (totalOthers || 0)}` : "",
-                    table_rates: `${getAmount()}`,
+                    amount: tableRate > 0 || totalOthers > 0 ? `${(tableRate || 0) + (totalOthers || 0)}` : "",
+                    table_rates: `${tableRate}`,
                     id: data?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
                   };
                 }
@@ -244,38 +238,55 @@ export default function Table({
               return;
             }
 
+            const totalDue = Number.parseInt(updatedTable?.amount || "0", 10) || 0;
+            const mopTotalAmount =
+              dataCb?.mop?.reduce((acc, item) => acc + (Number.parseInt(item?.amount || "0", 10) || 0), 0) ||
+              0;
+            const isPaidAtTimeout = mopTotalAmount >= totalDue;
+
+            let membershipSettled = false;
+            if (isPaidAtTimeout && updatedTable?.membership_user_id && !updatedTable?.membership_rewards_settled) {
+              membershipSettled = await settleMembershipForPaidTable(updatedTable);
+            }
+
             const allListTable = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
             const exists = !isEmpty(allListTable?.find((x) => x?.id === data?.id));
 
             if (exists) {
-              await storage.setItem(
+              await updateStorageItem<TTableOpts>(
                 "all_tables_list",
-                allListTable?.map((item) => {
-                  if (data?.id === item?.id) {
-                    return {
-                      ...item,
-                      ...dataCb,
-                      status: "Timed out",
-                      timed_out_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
-                    };
-                  }
+                (currentList) =>
+                  currentList.map((item) => {
+                    if (data?.id === item?.id) {
+                      return {
+                        ...item,
+                        ...dataCb,
+                        status: "Timed out",
+                        timed_out_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
+                        membership_rewards_settled: membershipSettled || item.membership_rewards_settled,
+                        membership_stamps_added: membershipSettled || item.membership_stamps_added,
+                      };
+                    }
 
-                  return item;
-                }),
+                    return item;
+                  }),
+                [],
               );
             }
 
-            const mopTotalAmount = dataCb?.mop?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
-
-            if (parseInt(data?.amount || "0") > mopTotalAmount) {
+            if (totalDue > mopTotalAmount) {
+              const pendingRemarks = formatPendingRemarksWithMemberName(
+                dataCb?.remarks ?? updatedTable?.remarks,
+                updatedTable?.membership_user_name,
+              );
               const pendingTablePayment = {
-                ...data,
-                name: data?.label,
-                value: data?.label,
+                ...updatedTable,
+                name: updatedTable?.label,
+                value: updatedTable?.label,
                 item: "N/A",
-                amount: String(parseInt(data?.amount || "0") - mopTotalAmount),
-                date: data?.out,
-                remarks: dataCb?.remarks,
+                amount: String(totalDue - mopTotalAmount),
+                date: updatedTable?.out,
+                remarks: pendingRemarks,
                 mop: "",
                 is_table: true,
               };
@@ -365,12 +376,29 @@ export default function Table({
           )}
         </div>
 
-        {data?.membership_reward && (
-          <div className='mx-5 rounded-md border border-amber-400 bg-amber-100 px-3 py-1.5 text-sm font-bold text-amber-900'>
-            CLAIMED · {data.membership_reward === "discount" ? "₱50 DISCOUNT" : "FREE 1 HOUR"}
-            {data.membership_user_name ? ` · ${data.membership_user_name}` : ""}
-          </div>
-        )}
+        {(() => {
+          const tableRewards = getTableMembershipRewards(data);
+          if (tableRewards.length > 0) {
+            return (
+              <div className='mx-5 rounded-md border border-amber-400 bg-amber-100 px-3 py-1.5 text-sm font-bold text-amber-900'>
+                CLAIMED ·{" "}
+                {tableRewards
+                  .map((reward) => (reward === "discount" ? "₱50 DISCOUNT" : "FREE 1 HOUR"))
+                  .join(" + ")}
+                {data.membership_user_name ? ` · ${data.membership_user_name}` : ""}
+              </div>
+            );
+          }
+          if (data?.membership_user_id) {
+            return (
+              <div className='mx-5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-900'>
+                MEMBER · {data.membership_user_name || "Member"}
+                {isWithinMemberPromoHours(data.in) ? " · ₱120/hr" : ""}
+              </div>
+            );
+          }
+          return null;
+        })()}
 
         <hr />
 
@@ -467,29 +495,14 @@ export default function Table({
                         className={clsx("flex-1 cursor-pointer font-bold", {})}
                         variant={"outline"}
                         onClick={async () => {
-                          const getAmount = () => {
-                            if (data?.is_happy_hour) {
-                              return 750;
-                            }
-
-                            const d = getTableDuration(data.in, dayjs().format("YYYY/MM/DD HH:mm:ss"));
-
-                            let value;
-                            const hourlyRate = d.hours * HOURLY_RATE;
-                            value = hourlyRate;
-
-                            const midRate = d.minutes;
-
-                            if (midRate > 30 && midRate > 30 + MID_THRESHOLD_RATE) {
-                              value = value + 150;
-                            } else if (midRate > MID_THRESHOLD_RATE && midRate < 30) {
-                              value = value + 100;
-                            } else if (midRate > 30) {
-                              value = value + 100;
-                            }
-
-                            return applyMembershipRewardToRate(value, data?.membership_reward);
-                          };
+                          const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
+                          const tableRate = calculateTableRate({
+                            inValue: data.in,
+                            outValue: currentTime,
+                            isHappyHour: data?.is_happy_hour,
+                            membershipUserId: data?.membership_user_id,
+                            rewards: getTableMembershipRewards(data),
+                          });
 
                           const totalOthers = data?.others?.reduce(
                             (acc, item) => acc + parseInt(item?.amount || "0"),
@@ -497,17 +510,15 @@ export default function Table({
                           );
 
                           const newTables = tables?.map((item) => {
-                            const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
-
                             if (item?.value === data?.value) {
                               return {
                                 ...item,
                                 out: currentTime,
                                 amount:
-                                  getAmount() > 0 || totalOthers > 0
-                                    ? `${(getAmount() || 0) + (totalOthers || 0)}`
+                                  tableRate > 0 || totalOthers > 0
+                                    ? `${(tableRate || 0) + (totalOthers || 0)}`
                                     : "",
-                                table_rates: `${getAmount()}`,
+                                table_rates: `${tableRate}`,
                                 id: data?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
                               };
                             }

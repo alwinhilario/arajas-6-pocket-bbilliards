@@ -39,6 +39,9 @@ export type TTableOptsData = {
   membership_user_id?: string;
   membership_user_name?: string;
   membership_reward?: "discount" | "free_hour";
+  membership_rewards?: ("discount" | "free_hour")[];
+  membership_stamps_added?: boolean;
+  membership_rewards_settled?: boolean;
 };
 
 export type TTableOpts = TTableOptsData[];
@@ -51,6 +54,9 @@ export type TOtherOrdersOptsData = {
   amount: string;
   date: string;
   remarks: string;
+  is_table?: boolean;
+  membership_user_id?: string;
+  membership_user_name?: string;
 };
 
 export type TOtherOrdersOpts = TOtherOrdersOptsData[];
@@ -83,20 +89,25 @@ export type TUtangEntry = TBaleEntry & {
 };
 export type TUtangList = TUtangEntry[];
 
+export type TMembershipRewardLogEntry = {
+  reward: "discount" | "free_hour";
+  redeemedAt: string;
+  source: "table" | "membership";
+  tableLabel?: string;
+};
+
 export type TMembershipUser = {
   id: string;
   name: string;
   phone: string;
   stamps: number;
+  remainingFreeHours?: number;
   redeemedDiscounts: number;
   redeemedFreeHours: number;
   discountClaimsSinceReset?: number;
   freeHourClaimsSinceReset?: number;
-  rewardAuditLog?: {
-    reward: "discount" | "free_hour";
-    redeemedAt: string;
-    source: "table" | "membership";
-  }[];
+  rewardAuditLog?: TMembershipRewardLogEntry[];
+  rewardHistory?: TMembershipRewardLogEntry[];
   createdAt: string;
 };
 export type TMembershipUserList = TMembershipUser[];

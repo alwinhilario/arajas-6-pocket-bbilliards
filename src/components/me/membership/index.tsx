@@ -17,12 +17,15 @@ import {
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
 import type { TMembershipUser, TMembershipUserList } from "../tables/types";
 import {
+  addStampsWithRollover,
   claimMembershipReward,
   getAvailableMembershipRewards,
   MEMBERSHIP_DISCOUNT_STAMP_GOAL,
   MEMBERSHIP_FREE_HOUR_STAMP_GOAL,
+  normalizeMembershipUser,
 } from "@/lib/membership-rewards";
 import clsx from "clsx";
+import { MdDoubleArrow } from "react-icons/md";
 
 const STORAGE_KEY = "membership_users";
 
@@ -43,11 +46,21 @@ export default function Membership() {
 
   React.useEffect(() => {
     const load = async () => {
-      setUsers((await storage.getItem<TMembershipUserList>(STORAGE_KEY)) || []);
+      const stored = (await storage.getItem<TMembershipUserList>(STORAGE_KEY)) || [];
+      const normalized = stored.map(normalizeMembershipUser);
+      const changed = normalized.some(
+        (user, index) =>
+          user.stamps !== stored[index]?.stamps ||
+          (user.remainingFreeHours || 0) !== (stored[index]?.remainingFreeHours || 0),
+      );
+      if (changed) {
+        await storage.setItem(STORAGE_KEY, normalized);
+      }
+      setUsers(normalized);
     };
     void load();
     return onStorageChange(STORAGE_KEY, (key, value) => {
-      if (Array.isArray(value)) setUsers(value as TMembershipUserList);
+      if (Array.isArray(value)) setUsers((value as TMembershipUserList).map(normalizeMembershipUser));
       else void load();
     });
   }, []);
@@ -80,6 +93,7 @@ export default function Membership() {
         name: normalizedName,
         phone: phone.trim(),
         stamps: 0,
+        remainingFreeHours: 0,
         redeemedDiscounts: 0,
         redeemedFreeHours: 0,
         discountClaimsSinceReset: 0,
@@ -97,9 +111,7 @@ export default function Membership() {
 
   const updateStamps = async (userId: string, amount: number) => {
     await saveUpdate((current) =>
-      current.map((user) =>
-        user.id === userId ? { ...user, stamps: Math.max(0, user.stamps + amount) } : user,
-      ),
+      current.map((user) => (user.id === userId ? addStampsWithRollover(user, amount) : user)),
     );
   };
 
@@ -118,6 +130,7 @@ export default function Membership() {
             ? {
                 ...user,
                 stamps: 0,
+                remainingFreeHours: 0,
                 redeemedDiscounts: 0,
                 redeemedFreeHours: 0,
                 discountClaimsSinceReset: 0,
@@ -198,16 +211,24 @@ export default function Membership() {
                             aria-pressed={earned}
                             disabled={!clickable}
                             onClick={() => void updateStamps(user.id, canAdd ? 1 : -1)}
-                            className={`flex h-12 w-12 items-center justify-center rounded-full border text-sm font-bold transition-colors ${
-                              earned
+                            className={`relative flex h-12 w-12 items-center justify-center rounded-full border text-base font-bold transition-colors ${(() => {
+                              // if (earned && canRemove)
+                              //   return "border-green-500 bg-green-500 text-white hover:ring-green-200";
+
+                              return earned
                                 ? "border-amber-400 bg-amber-400 text-gray-950"
-                                : "border-dashed border-gray-300 bg-gray-50 text-gray-500"
-                            } ${
+                                : "border-dashed border-gray-300 bg-gray-50 text-gray-500";
+                            })()} ${
                               clickable
                                 ? "cursor-pointer hover:border-amber-600 hover:ring-2 hover:ring-amber-200"
                                 : "cursor-not-allowed opacity-50"
                             }`}
                           >
+                            {earned && canRemove && (
+                              <div className='absolute right-[-1.42rem] text-gray-800'>
+                                <MdDoubleArrow className='h-5 w-5' />
+                              </div>
+                            )}
                             {index + 1}
                           </button>
                         );
@@ -225,29 +246,17 @@ export default function Membership() {
                           : "₱50 discounts - Not Redeemable (10 stamps)"}
                       </span>
                       <span
-                        className={clsx("rounded font-semibold px-2.5 py-1 ", {
-                          "text-white bg-green-500": rewards.freeHours > 0,
-                          "border-dashed border-gray-500 border": rewards.freeHours <= 0,
+                        className={clsx("rounded font-semibold px-2.5 py-1", {
+                          "bg-emerald-600 text-white": (user.remainingFreeHours || 0) > 0,
+                          "border border-gray-300 bg-gray-100 text-gray-700":
+                            (user.remainingFreeHours || 0) <= 0,
                         })}
                       >
-                        {rewards.freeHours > 0
-                          ? `Free 1 hour - Redeemable`
-                          : "Free 1 hour - Not Redeemable (15 stamps)"}
+                        Remaining hours: {user.remainingFreeHours || 0}
                       </span>
                     </div>
                     {redemptionAudit.length > 0 ? (
-                      <div className='flex flex-wrap gap-2 text-xs'>
-                        {redemptionAudit.map((entry, index) => (
-                          <span
-                            key={`${entry.redeemedAt}-${entry.reward}-${index}`}
-                            className='rounded bg-emerald-100 px-2 py-1 font-semibold text-emerald-900'
-                          >
-                            Redeemed {entry.reward === "discount" ? "₱50 discount" : "free hour"} ·{" "}
-                            {dayjs(entry.redeemedAt).format("MMM D, YYYY h:mm A")}
-                            {entry.source === "table" ? " · Table" : ""}
-                          </span>
-                        ))}
-                      </div>
+                      <></>
                     ) : claimedDiscounts > 0 || claimedFreeHours > 0 ? (
                       <div className='flex flex-wrap gap-2 text-xs'>
                         {claimedDiscounts > 0 && (
@@ -287,6 +296,7 @@ export default function Membership() {
                         variant='destructive'
                         disabled={
                           user.stamps === 0 &&
+                          (user.remainingFreeHours || 0) === 0 &&
                           (user.rewardAuditLog?.length || 0) === 0 &&
                           (user.redeemedDiscounts || 0) === 0 &&
                           (user.redeemedFreeHours || 0) === 0
@@ -296,6 +306,46 @@ export default function Membership() {
                       >
                         <FaRedo /> Reset
                       </Button>
+                    </div>
+
+                    <div className='space-y-2 border-t pt-4'>
+                      <div>
+                        <h3 className='text-sm font-bold'>Claimed Rewards History</h3>
+                        <p className='text-xs text-muted-foreground'>
+                          History of claimed ₱50 discounts and free 1 hour rewards.
+                        </p>
+                      </div>
+                      {(user.rewardHistory || []).length > 0 ? (
+                        <div className='max-h-56 overflow-y-auto rounded-md border'>
+                          <ul className='divide-y'>
+                            {[...(user.rewardHistory || [])].reverse().map((entry, index) => (
+                              <li
+                                key={`${entry.redeemedAt}-${entry.reward}-${index}`}
+                                className='flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 text-xs'
+                              >
+                                <div className='flex flex-wrap items-center gap-2'>
+                                  <span
+                                    className={clsx("rounded px-2 py-0.5 font-semibold", {
+                                      "bg-amber-100 text-amber-900": entry.reward === "free_hour",
+                                      "bg-emerald-100 text-emerald-900": entry.reward === "discount",
+                                    })}
+                                  >
+                                    {entry.reward === "discount" ? "₱50 discount" : "Free 1 hour"}
+                                  </span>
+                                  <span className='text-muted-foreground'>
+                                    {entry.source === "table" ? entry.tableLabel || "Table" : "Membership"}
+                                  </span>
+                                </div>
+                                <time className='text-muted-foreground' dateTime={entry.redeemedAt}>
+                                  {dayjs(entry.redeemedAt).format("MMM D, YYYY h:mm A")}
+                                </time>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <p className='text-xs text-muted-foreground'>No claimed rewards yet.</p>
+                      )}
                     </div>
                   </div>
                 </React.Fragment>
@@ -320,7 +370,7 @@ export default function Membership() {
               {confirmation?.kind === "delete"
                 ? `This will permanently delete ${confirmation.user.name} and their membership records.`
                 : confirmation?.kind === "resetStamps"
-                  ? `This resets ${confirmation.user.name}'s stamps, claimed reward counts, and redemption log.`
+                  ? `This resets ${confirmation.user.name}'s stamps, remaining free hours, claimed reward counts, and redemption log.`
                   : confirmation
                     ? `${confirmation.user.name}'s stamp balance will stay the same. This reward can only be claimed once per earned stamp milestone.`
                     : ""}
@@ -348,7 +398,7 @@ export default function Membership() {
           </h2>
           <p className='text-sm text-muted-foreground'>
             Manage stamps manually. {MEMBERSHIP_DISCOUNT_STAMP_GOAL} stamps: ₱50 off ·{" "}
-            {MEMBERSHIP_FREE_HOUR_STAMP_GOAL} stamps: 1 free hour.
+            {MEMBERSHIP_FREE_HOUR_STAMP_GOAL} stamps: +1 remaining free hour (resets stamps).
           </p>
         </div>
         <Button onClick={() => openForm()}>
@@ -371,6 +421,14 @@ export default function Membership() {
                   <div className='min-w-0'>
                     <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
                       <p className='truncate font-semibold'>{user.name}</p>
+                      <span
+                        className={clsx("rounded-full px-2.5 py-0.5 text-xs font-semibold", {
+                          "bg-emerald-100 text-emerald-800": (user.remainingFreeHours || 0) > 0,
+                          "bg-gray-100 text-gray-600": (user.remainingFreeHours || 0) <= 0,
+                        })}
+                      >
+                        Remaining hours: {user.remainingFreeHours || 0}
+                      </span>
                       <div
                         className='flex flex-wrap items-center gap-1'
                         aria-label={`${user.stamps} of ${MEMBERSHIP_FREE_HOUR_STAMP_GOAL} stamps`}
@@ -443,6 +501,60 @@ export default function Membership() {
           No membership users yet. Add a member to start tracking stamps.
         </div>
       )}
+
+      {(() => {
+        const rewardHistoryEntries = users
+          .flatMap((user) =>
+            (user.rewardHistory || []).map((entry, index) => ({
+              ...entry,
+              userId: user.id,
+              userName: user.name,
+              key: `${user.id}-${entry.redeemedAt}-${entry.reward}-${index}`,
+            })),
+          )
+          .sort((a, b) => dayjs(b.redeemedAt).valueOf() - dayjs(a.redeemedAt).valueOf());
+
+        if (rewardHistoryEntries.length === 0) return null;
+
+        return (
+          <div className='space-y-3 border-t pt-4'>
+            <div>
+              <h3 className='text-base font-bold'>Claimed Rewards History</h3>
+              <p className='text-xs text-muted-foreground'>
+                History of claimed ₱50 discounts and free 1 hour rewards.
+              </p>
+            </div>
+            <div className='max-h-72 overflow-y-auto rounded-md border'>
+              <ul className='divide-y'>
+                {rewardHistoryEntries.map((entry) => (
+                  <li
+                    key={entry.key}
+                    className='flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 text-sm'
+                  >
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <span className='font-semibold'>{entry.userName}</span>
+                      <span
+                        className={clsx("rounded px-2 py-0.5 text-xs font-semibold", {
+                          "bg-amber-100 text-amber-900": entry.reward === "free_hour",
+                          "bg-emerald-100 text-emerald-900": entry.reward === "discount",
+                        })}
+                      >
+                        {entry.reward === "discount" ? "₱50 discount" : "Free 1 hour"}
+                      </span>
+                      <span className='text-xs text-muted-foreground'>
+                        {entry.source === "table" ? entry.tableLabel || "Table" : "Membership"}
+                      </span>
+                    </div>
+                    <time className='text-xs text-muted-foreground' dateTime={entry.redeemedAt}>
+                      {dayjs(entry.redeemedAt).format("MMM D, YYYY h:mm A")}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        );
+      })()}
     </Card>
   );
 }

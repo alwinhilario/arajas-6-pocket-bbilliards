@@ -12,9 +12,14 @@ import clsx from "clsx";
 import { isEmpty } from "lodash";
 import { IoWarning } from "react-icons/io5";
 import { recordPaidPendingPayments } from "@/lib/pending-payment-audit";
+import {
+  formatPendingRemarksWithMemberName,
+  settleMembershipForPaidTableIds,
+} from "@/lib/membership-rewards";
 
 export default function NotPaidList() {
   const [tables, setTables] = React.useState<TOtherOrdersOpts>([]);
+  const [allTablesList, setAllTablesList] = React.useState<TTableOpts>([]);
   const [isViewOpen, setIsViewOpen] = React.useState(false);
   const [inventoryOpts, setInventoryOpts] = React.useState<TInventoryList>(INVENTORY_OPTS);
   const [isOpen, setIsOpen] = React.useState(false);
@@ -23,9 +28,11 @@ export default function NotPaidList() {
     const load = async () => {
       const data = ((await storage.getItem("pending_payment")) || OTHER_ORDERS) as TOtherOrdersOpts;
       const data1 = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
+      const allTables = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
 
       setTables(data);
       setInventoryOpts(data1);
+      setAllTablesList(allTables);
     };
 
     const t = setInterval(() => {
@@ -43,28 +50,55 @@ export default function NotPaidList() {
   const totalAmount = tables?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
 
   const result = Object.values(
-    tables?.reduce((acc, { item, name, mop, amount, date, remarks, id, is_table }) => {
-      if (!acc[name]) {
-        acc[name] = {
+    tables?.reduce(
+      (
+        acc,
+        {
+          item,
           name,
-          total: 0,
-          items: [],
           mop,
+          amount,
           date,
           remarks,
           id,
           is_table,
-        };
-      }
+          membership_user_id,
+          membership_user_name,
+        },
+      ) => {
+        if (!acc[name]) {
+          acc[name] = {
+            name,
+            total: 0,
+            items: [],
+            mop,
+            date,
+            remarks,
+            id,
+            is_table,
+          };
+        }
 
-      acc[name].items.push({ id, item, amount, date, mop, remarks, is_table });
+        acc[name].items.push({
+          id,
+          item,
+          amount,
+          date,
+          mop,
+          remarks,
+          is_table,
+          membership_user_id,
+          membership_user_name,
+        });
 
-      if (!mop || mop?.length <= 0) {
-        acc[name].total = parseInt(acc[name].total || "0") + parseInt(amount || "0");
-      }
+        if (!mop || mop?.length <= 0) {
+          acc[name].total = parseInt(acc[name].total || "0") + parseInt(amount || "0");
+        }
 
-      return acc;
-    }, {}),
+        return acc;
+      },
+      {},
+    ),
   )
     .sort((a, b) => (a?.name || "")?.localeCompare(b.name))
     .map((group) => ({
@@ -187,7 +221,11 @@ export default function NotPaidList() {
                 size='xl'
                 className={"cursor-pointer flex-1"}
                 onClick={async () => {
-                  await recordPaidPendingPayments(currentView?.items || []);
+                  const itemsToClear = currentView?.items || [];
+                  await recordPaidPendingPayments(itemsToClear);
+                  await settleMembershipForPaidTableIds(
+                    itemsToClear.filter((entry) => Boolean(entry.mop)).map((entry) => entry.id),
+                  );
                   let res = (await storage.getItem("other_orders")) as TOtherOrdersOpts;
                   await storage.setItem(
                     "other_orders",
@@ -319,7 +357,14 @@ export default function NotPaidList() {
                                       })()}
                                     </div>
                                     <div className='w-28 p-2 px-3'>{x?.amount}</div>
-                                    <div className='w-80 p-2 px-3'>{x?.remarks || "--"}</div>
+                                    <div className='w-80 p-2 px-3'>
+                                      {formatPendingRemarksWithMemberName(
+                                        x?.remarks,
+                                        x?.membership_user_name ||
+                                          allTablesList.find((table) => table?.id === x?.id)
+                                            ?.membership_user_name,
+                                      ) || "--"}
+                                    </div>
                                     <div className='w-48 p-2 px-3 text-gray-500'>
                                       {dayjs(x?.date).isValid()
                                         ? dayjs(x?.date)?.format("MMM DD, YYYY hh:mm A")
@@ -381,6 +426,7 @@ export default function NotPaidList() {
                                           className={"cursor-pointer"}
                                           onClick={async () => {
                                             await recordPaidPendingPayments([x]);
+                                            await settleMembershipForPaidTableIds([x.id]);
                                             const res = (await storage.getItem(
                                               "other_orders",
                                             )) as TOtherOrdersOpts;

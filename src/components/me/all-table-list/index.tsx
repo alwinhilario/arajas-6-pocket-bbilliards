@@ -10,6 +10,7 @@ import dayjs from "dayjs";
 import { Button } from "@/components/ui/button";
 import { IoWarning } from "react-icons/io5";
 import TableEdit from "../tables/table-edit";
+import { getTableMembershipRewards } from "@/lib/membership-rewards";
 
 export default function AllTableList() {
   const [tables, setTables] = React.useState<TTableOpts>([]);
@@ -216,12 +217,28 @@ const TableData = ({ user }) => {
       <TableCell>{user?.updated_at || "--"}</TableCell>
       <TableCell>
         <div className='space-y-1'>
-          {user.membership_reward && (
-            <div className='w-fit rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900'>
-              CLAIMED · {user.membership_reward === "discount" ? "₱50 DISCOUNT" : "FREE 1 HOUR"}
-              {user.membership_user_name ? ` · ${user.membership_user_name}` : ""}
-            </div>
-          )}
+          {(() => {
+            const rewards = getTableMembershipRewards(user);
+            if (rewards.length > 0) {
+              return (
+                <div className='w-fit rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900'>
+                  CLAIMED ·{" "}
+                  {rewards
+                    .map((reward) => (reward === "discount" ? "₱50 DISCOUNT" : "FREE 1 HOUR"))
+                    .join(" + ")}
+                  {user.membership_user_name ? ` · ${user.membership_user_name}` : ""}
+                </div>
+              );
+            }
+            if (user.membership_user_id) {
+              return (
+                <div className='w-fit rounded bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-900'>
+                  MEMBER · {user.membership_user_name || "Member"}
+                </div>
+              );
+            }
+            return null;
+          })()}
           <div>{user.remarks || "--"}</div>
         </div>
       </TableCell>
