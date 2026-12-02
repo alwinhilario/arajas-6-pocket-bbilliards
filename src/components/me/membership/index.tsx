@@ -2,7 +2,7 @@
 
 import React from "react";
 import dayjs from "dayjs";
-import { FaEye, FaIdCard, FaPlus, FaRedo, FaTrash } from "react-icons/fa";
+import { FaEye, FaIdCard, FaPlus, FaRedo, FaSearch, FaTrash } from "react-icons/fa";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -43,6 +43,13 @@ export default function Membership() {
   const [confirmation, setConfirmation] = React.useState<Confirmation>(null);
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  const [searchQuery, setSearchQuery] = React.useState("");
+
+  const filteredUsers = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return users;
+    return users.filter((user) => user.name.toLowerCase().includes(query));
+  }, [searchQuery, users]);
 
   React.useEffect(() => {
     const load = async () => {
@@ -401,15 +408,28 @@ export default function Membership() {
             {MEMBERSHIP_FREE_HOUR_STAMP_GOAL} stamps: +1 remaining free hour (resets stamps).
           </p>
         </div>
-        <Button onClick={() => openForm()}>
-          <FaPlus className='h-4 w-4' /> Add member
-        </Button>
+        <div className='flex flex-wrap items-center gap-2'>
+          <div className='relative w-64'>
+            <FaSearch className='pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground' />
+            <Input
+              type='search'
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder='Search member by name...'
+              aria-label='Search member by name'
+              className='pl-8'
+            />
+          </div>
+          <Button onClick={() => openForm()}>
+            <FaPlus className='h-4 w-4' /> Add member
+          </Button>
+        </div>
       </div>
 
-      {users.length > 0 ? (
+      {filteredUsers.length > 0 ? (
         <div className='overflow-hidden rounded-md border'>
           <ul className='divide-y'>
-            {users.map((user) => {
+            {filteredUsers.map((user) => {
               const redemptionAudit = [...(user.rewardAuditLog || [])].reverse();
               const claimedDiscounts = user.discountClaimsSinceReset ?? user.redeemedDiscounts ?? 0;
               const claimedFreeHours = user.freeHourClaimsSinceReset ?? user.redeemedFreeHours ?? 0;
@@ -454,10 +474,10 @@ export default function Membership() {
                         redemptionAudit.map((entry, index) => (
                           <span
                             key={`${entry.redeemedAt}-${entry.reward}-${index}`}
-                            className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'
+                            // className='rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-900'
                           >
-                            Redeemed {entry.reward === "discount" ? "₱50" : "free hour"} ·{" "}
-                            {dayjs(entry.redeemedAt).format("MMM D")}
+                            {/* Redeemed {entry.reward === "discount" ? "₱50" : "free hour"} ·{" "} */}
+                            {/* {dayjs(entry.redeemedAt).format("MMM D")} */}
                           </span>
                         ))
                       ) : (
@@ -498,7 +518,9 @@ export default function Membership() {
         </div>
       ) : (
         <div className='rounded-lg border border-dashed p-8 text-center text-muted-foreground'>
-          No membership users yet. Add a member to start tracking stamps.
+          {users.length > 0
+            ? `No members found matching "${searchQuery.trim()}".`
+            : "No membership users yet. Add a member to start tracking stamps."}
         </div>
       )}
 
@@ -517,7 +539,7 @@ export default function Membership() {
         if (rewardHistoryEntries.length === 0) return null;
 
         return (
-          <div className='space-y-3 border-t pt-4'>
+          <div className='space-y-3 border-t pt-4 hidden'>
             <div>
               <h3 className='text-base font-bold'>Claimed Rewards History</h3>
               <p className='text-xs text-muted-foreground'>
