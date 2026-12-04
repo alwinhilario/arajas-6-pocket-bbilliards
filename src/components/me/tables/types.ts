@@ -68,6 +68,7 @@ export type TOutList = {
   date: string;
   amount: string;
   remarks: string;
+  mop?: string;
   is_all?: boolean;
 }[];
 

@@ -129,6 +129,7 @@ export default function DailyReport({ data }: { data: any }) {
             <TableRow>
               <TableHead>Label</TableHead>
               <TableHead>Amount</TableHead>
+              <TableHead>MOP</TableHead>
               <TableHead>Remarks</TableHead>
               <TableHead>Date</TableHead>
             </TableRow>
@@ -139,6 +140,7 @@ export default function DailyReport({ data }: { data: any }) {
               <TableRow key={row.id}>
                 <TableCell>{row.label || "-"}</TableCell>
                 <TableCell>{row.amount || "-"}</TableCell>
+                <TableCell className='capitalize'>{row.mop || "-"}</TableCell>
                 <TableCell>{row.remarks}</TableCell>
                 <TableCell>{row.date}</TableCell>
               </TableRow>

@@ -10,6 +10,15 @@ import { FaPlus } from "react-icons/fa";
 import { filterObject } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 import { IoWarning } from "react-icons/io5";
+import Payment from "../payment";
+
+const computePlasadaAmount = (paradaValue: string) => {
+  const trimmed = paradaValue.trim();
+  if (!trimmed) return "";
+  const parsed = Number.parseFloat(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) return "";
+  return String(Math.round(parsed * 0.1 * 100) / 100);
+};
 
 export default function PlasadaList() {
   const [otherOrders, setOtherOrders] = React.useState<TOutList>([]);
@@ -49,6 +58,9 @@ export default function PlasadaList() {
     remarks: "",
     label: "",
     amount: "",
+    mop: "",
+    date: "",
+    id: "",
   });
 
   return (
@@ -142,18 +154,34 @@ export default function PlasadaList() {
                     type='number'
                     value={state?.label}
                     onChange={(v) => {
-                      setState((prevState) => ({ ...prevState, label: v.target.value }));
+                      const nextParada = v.target.value;
+                      setState((prevState) => ({
+                        ...prevState,
+                        label: nextParada,
+                        amount: computePlasadaAmount(nextParada),
+                      }));
                     }}
                   />
                 </div>
                 <div className='space-y-1'>
-                  <div className='font-semibold'>Amount</div>
+                  <div className='font-semibold'>Amount (10% of Parada)</div>
                   <Input
                     placeholder='Amount'
                     value={state?.amount}
                     type='number'
                     onChange={(v) => {
                       setState((prevState) => ({ ...prevState, amount: v.target.value }));
+                    }}
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <div className='font-semibold'>MOP</div>
+                  <Payment
+                    className='w-full'
+                    portal
+                    mop={state?.mop || ""}
+                    onPayClick={(type) => {
+                      setState((prevState) => ({ ...prevState, mop: type }));
                     }}
                   />
                 </div>
@@ -171,6 +199,9 @@ export default function PlasadaList() {
                         remarks: "",
                         label: "",
                         amount: "",
+                        mop: "",
+                        date: "",
+                        id: "",
                       });
                     }}
                   >
@@ -237,6 +268,7 @@ export default function PlasadaList() {
                 <div className='w-40 font-black uppercase text-gray-600'>Parada</div>
                 <div className='w-40 font-black uppercase text-gray-600'>Amount</div>
                 <div className='w-48 font-black uppercase text-gray-600'>Date</div>
+                <div className='w-24 font-black uppercase text-gray-600'>MOP</div>
               </div>
               <div className='space-y-1'>
                 {filtered?.map((item, key) => (
@@ -266,12 +298,14 @@ export default function PlasadaList() {
                       className='w-40'
                       value={item?.label}
                       onChange={(v) => {
+                        const nextParada = v.target.value;
                         setOtherOrders((prevState) =>
                           prevState?.map((x, y) => {
                             if (item?.id === x?.id) {
                               return {
                                 ...x,
-                                label: v.target.value,
+                                label: nextParada,
+                                amount: computePlasadaAmount(nextParada),
                               };
                             }
 
@@ -302,6 +336,25 @@ export default function PlasadaList() {
                     />
 
                     <Input placeholder='Date' className='w-48' value={item?.date} disabled />
+
+                    <Payment
+                      className=''
+                      mop={item?.mop || ""}
+                      onPayClick={(type) => {
+                        setOtherOrders((prevState) =>
+                          prevState?.map((x) => {
+                            if (item?.id === x?.id) {
+                              return {
+                                ...x,
+                                mop: type,
+                              };
+                            }
+
+                            return x;
+                          }),
+                        );
+                      }}
+                    />
 
                     <Button
                       size={"xl"}

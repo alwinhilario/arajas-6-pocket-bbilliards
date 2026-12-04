@@ -39,6 +39,7 @@ export const PLASADA_LIST = [
     amount: "",
     date: "",
     remarks: "",
+    mop: "",
   },
 ];
 
