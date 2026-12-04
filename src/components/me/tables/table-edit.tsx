@@ -123,8 +123,9 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
   const availableRewards = selectedMember
     ? getAvailableMembershipRewards(selectedMember, reservedRewards)
     : null;
-  const isMemberPromoRate = Boolean(state.membership_user_id) && isWithinMemberPromoHours(state.in);
-  const activeHourlyRate = getTableHourlyRate(state.in, state.membership_user_id);
+  const isMemberPromoRate =
+    Boolean(state.membership_user_id) && isWithinMemberPromoHours(state.in, state.out);
+  const activeHourlyRate = getTableHourlyRate(state.in, state.membership_user_id, state.out);
   const paidHoursCount = getPaidTableHours(state.in, state.out, state.membership_rewards);
   const previewTableRate =
     state.out || state.is_happy_hour
@@ -338,7 +339,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                             {selectedMember.stamps} {selectedMember.stamps === 1 ? "stamp" : "stamps"} ·{" "}
                             {isMemberPromoRate
                               ? `₱${activeHourlyRate}/hr member rate (9AM–3PM)`
-                              : `₱${activeHourlyRate}/hr (₱120/hr if Time-In is 9AM–3PM)`}
+                              : `₱${activeHourlyRate}/hr (₱120/hr during 9AM–3PM)`}
                           </span>
                         </div>
                         <div className='flex flex-wrap gap-2'>

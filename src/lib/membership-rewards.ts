@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 import { HOURLY_RATE, MID_THRESHOLD_RATE } from "@/app/constants";
-import { getTableDuration } from "@/components/me/tables/time-utils";
+import { getEffectiveOutTime, getTableDuration } from "@/components/me/tables/time-utils";
 import type {
   TMembershipRewardLogEntry,
   TMembershipUser,
@@ -20,16 +20,31 @@ export const MEMBERSHIP_DISCOUNT_AMOUNT = 50;
 
 export type MembershipReward = "discount" | "free_hour";
 
-export const isWithinMemberPromoHours = (inValue?: string) => {
+const getMemberPromoWindow = (inTime: dayjs.Dayjs) => ({
+  promoStart: inTime.startOf("day").hour(MEMBER_PROMO_START_HOUR).minute(0).second(0).millisecond(0),
+  promoEnd: inTime.startOf("day").hour(MEMBER_PROMO_END_HOUR).minute(0).second(0).millisecond(0),
+});
+
+export const isWithinMemberPromoHours = (inValue?: string, outValue?: string) => {
   if (!inValue) return false;
-  const parsed = dayjs(inValue);
-  if (!parsed.isValid()) return false;
-  const hour = parsed.hour();
-  return hour >= MEMBER_PROMO_START_HOUR && hour < MEMBER_PROMO_END_HOUR;
+  const inTime = dayjs(inValue);
+  if (!inTime.isValid()) return false;
+
+  const { promoStart, promoEnd } = getMemberPromoWindow(inTime);
+  if (outValue) {
+    const outTime = getEffectiveOutTime(inValue, outValue);
+    if (outTime.isValid()) {
+      return inTime.isBefore(promoEnd) && outTime.isAfter(promoStart);
+    }
+  }
+
+  return !inTime.isBefore(promoStart) && inTime.isBefore(promoEnd);
 };
 
-export const getTableHourlyRate = (inValue?: string, membershipUserId?: string) =>
-  Boolean(membershipUserId) && isWithinMemberPromoHours(inValue) ? MEMBER_PROMO_HOURLY_RATE : HOURLY_RATE;
+export const getTableHourlyRate = (inValue?: string, membershipUserId?: string, outValue?: string) =>
+  Boolean(membershipUserId) && isWithinMemberPromoHours(inValue, outValue)
+    ? MEMBER_PROMO_HOURLY_RATE
+    : HOURLY_RATE;
 
 export const formatPendingRemarksWithMemberName = (remarks?: string, memberName?: string): string => {
   const trimmedMember = memberName?.trim() || "";
@@ -172,13 +187,15 @@ export const calculateTableRate = ({
   const billableHours = Math.floor(billableTotalMinutes / 60);
   const midRate = billableTotalMinutes % 60;
   const inTime = dayjs(inValue);
-  const qualifiesForPromo = Boolean(membershipUserId) && isWithinMemberPromoHours(inValue);
+  const { promoStart, promoEnd } = inTime.isValid()
+    ? getMemberPromoWindow(inTime)
+    : { promoStart: inTime, promoEnd: inTime };
 
-  const getRateForHourBlock = (hourIndex: number) => {
-    if (!qualifiesForPromo || !inTime.isValid()) return HOURLY_RATE;
+  const getRateForHourBlock = (hourIndex: number, blockDurationMinutes = 60) => {
+    if (!membershipUserId || !inTime.isValid()) return HOURLY_RATE;
     const blockStart = inTime.add(hourIndex, "hour");
-    return blockStart.isSame(inTime, "day") &&
-      isWithinMemberPromoHours(blockStart.format("YYYY/MM/DD HH:mm:ss"))
+    const blockEnd = blockStart.add(blockDurationMinutes, "minute");
+    return blockStart.isBefore(promoEnd) && blockEnd.isAfter(promoStart)
       ? MEMBER_PROMO_HOURLY_RATE
       : HOURLY_RATE;
   };
@@ -189,7 +206,7 @@ export const calculateTableRate = ({
   }
 
   if (midRate >= 30 + MID_THRESHOLD_RATE) {
-    value += getRateForHourBlock(billableHours);
+    value += getRateForHourBlock(billableHours, midRate);
   } else if (midRate > MID_THRESHOLD_RATE) {
     value += 100;
   }

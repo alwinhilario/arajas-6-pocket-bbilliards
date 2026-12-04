@@ -393,7 +393,7 @@ export default function Table({
             return (
               <div className='mx-5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-900'>
                 MEMBER · {data.membership_user_name || "Member"}
-                {isWithinMemberPromoHours(data.in) ? " · ₱120/hr" : ""}
+                {isWithinMemberPromoHours(data.in, data.out) ? " · ₱120/hr" : ""}
               </div>
             );
           }

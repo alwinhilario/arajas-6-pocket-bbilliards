@@ -133,9 +133,9 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
     updateMembershipSelection(memberId, nextRewards);
   };
 
-  const activeHourlyRate = getTableHourlyRate(state?.in, state?.membership_user_id);
+  const activeHourlyRate = getTableHourlyRate(state?.in, state?.membership_user_id, state?.out);
   const isMemberPromoRate =
-    Boolean(state?.membership_user_id) && isWithinMemberPromoHours(state?.in);
+    Boolean(state?.membership_user_id) && isWithinMemberPromoHours(state?.in, state?.out);
 
   return (
     <div
@@ -194,7 +194,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                       {selectedMember.stamps} {selectedMember.stamps === 1 ? "stamp" : "stamps"} ·{" "}
                       {isMemberPromoRate
                         ? `₱${activeHourlyRate}/hr member rate (9AM–3PM)`
-                        : `₱${activeHourlyRate}/hr (₱120/hr if Time-In is 9AM–3PM)`}
+                        : `₱${activeHourlyRate}/hr (₱120/hr during 9AM–3PM)`}
                     </span>
                   </div>
                   <div className='flex flex-wrap gap-2'>
