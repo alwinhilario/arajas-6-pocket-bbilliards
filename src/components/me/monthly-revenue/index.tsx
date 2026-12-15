@@ -37,12 +37,31 @@ type MonthBreakdown = {
 
 type RegularIncomeEvent = {
   date: string;
+  timestamp: number;
   type: "Table rates" | "Orders" | "Plasada" | `Pending payment - ${string}`;
   description: string;
   amount: number;
 };
 
 const getAmount = (amount: string | number | undefined) => Number.parseInt(String(amount || "0"), 10) || 0;
+const getPreciseTimestamp = (date: string, id?: string) => {
+  const parsedDate = dayjs(date);
+  if (!parsedDate.isValid()) return Number.NaN;
+
+  // Minute-precision dates (e.g. "YYYY/MM/DD hh:mm A") lack seconds; use the millisecond `id` when in the same minute.
+  const hasExplicitSeconds = /\d{2}:\d{2}:\d{2}/.test(date);
+  if (!hasExplicitSeconds && id) {
+    const parsedId = dayjs(id);
+    if (
+      parsedId.isValid() &&
+      parsedId.format("YYYY/MM/DD hh:mm A") === parsedDate.format("YYYY/MM/DD hh:mm A")
+    ) {
+      return parsedId.valueOf();
+    }
+  }
+
+  return parsedDate.valueOf();
+};
 const sumAmounts = (items: Array<{ amount?: string | number }>) =>
   items.reduce((total, item) => total + getAmount(item.amount), 0);
 const getMonthTotals = (month: MonthBreakdown) => {
@@ -241,6 +260,7 @@ export default function MonthlyRevenue() {
     return [
       ...selectedMonth.filteredTableHistory.map((record) => ({
         date: record.in,
+        timestamp: getPreciseTimestamp(record.in, record.id),
         type: "Table rates" as const,
         description: record.value?.replaceAll("_", " ") || "Table",
         amount: getAmount(record.amount),
@@ -249,25 +269,28 @@ export default function MonthlyRevenue() {
         .filter((record) => !selectedMonth.paidPendingPaymentIds.includes(record.id))
         .map((record) => ({
           date: record.date,
+          timestamp: getPreciseTimestamp(record.date, record.id),
           type: "Orders" as const,
           description: [record.name, record.item].filter(Boolean).join(" - ") || "Order",
           amount: getAmount(record.amount),
         })),
       ...selectedMonth.filteredPaidPendingPayments.map((payment) => ({
         date: payment.paidAt,
+        timestamp: getPreciseTimestamp(payment.paidAt, payment.id),
         type: `Pending payment - ${payment.name || "Unknown"}` as const,
         description: payment.item || payment.remarks || payment.name || "Paid pending payment",
         amount: getAmount(payment.amount),
       })),
       ...selectedMonth.filteredPlasada.map((record) => ({
         date: record.date,
+        timestamp: getPreciseTimestamp(record.date, record.id),
         type: "Plasada" as const,
         description: record.label || "Plasada",
         amount: getAmount(record.amount),
       })),
     ]
-      .filter((event) => dayjs(event.date).isValid())
-      .sort((first, second) => dayjs(first.date).valueOf() - dayjs(second.date).valueOf());
+      .filter((event) => Number.isFinite(event.timestamp))
+      .sort((first, second) => first.timestamp - second.timestamp);
   }, [selectedMonth]);
 
   const monthlyAuditItems = React.useMemo(() => {
@@ -277,6 +300,7 @@ export default function MonthlyRevenue() {
       ...selectedMonth.filteredExpenses.map((expense, index) => ({
         type: "Expense" as const,
         date: expense.date,
+        timestamp: getPreciseTimestamp(expense.date, expense.id),
         description: expense.label || expense.remarks || "Expense",
         amount: getAmount(expense.amount),
         key: `expense-${expense.date}-${index}`,
@@ -285,6 +309,7 @@ export default function MonthlyRevenue() {
       ...selectedMonth.filteredBale.map((bale) => ({
         type: "Bale" as const,
         date: bale.date,
+        timestamp: getPreciseTimestamp(bale.date, bale.id),
         description: [bale.name, bale.remarks].filter(Boolean).join(" - ") || "Bale",
         amount: getAmount(bale.amount),
         key: `bale-${bale.id}`,
@@ -293,22 +318,28 @@ export default function MonthlyRevenue() {
       ...selectedMonth.filteredUtang.map((utang) => ({
         type: "Utang" as const,
         date: utang.date,
+        timestamp: getPreciseTimestamp(utang.date, utang.id),
         description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang",
         amount: getAmount(utang.amount),
         key: `utang-${utang.id}`,
         isIncome: false,
       })),
-      ...selectedMonth.filteredUtangPayments.map((utang) => ({
-        type: "Utang Income" as const,
-        date: utang.paidAt || utang.date,
-        description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang payment",
-        amount: getAmount(utang.paidAmount ?? utang.amount),
-        key: `utang-income-${utang.id}`,
-        isIncome: true,
-      })),
+      ...selectedMonth.filteredUtangPayments.map((utang) => {
+        const paymentDate = utang.paidAt || utang.date;
+        return {
+          type: "Utang Income" as const,
+          date: paymentDate,
+          timestamp: getPreciseTimestamp(paymentDate, utang.id),
+          description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang payment",
+          amount: getAmount(utang.paidAmount ?? utang.amount),
+          key: `utang-income-${utang.id}`,
+          isIncome: true,
+        };
+      }),
       ...selectedMonth.filteredLockerPayments.map((locker) => ({
         type: "Locker Income" as const,
         date: locker.date,
+        timestamp: getPreciseTimestamp(locker.date, locker.id),
         description:
           [
             locker.lockerNo ? `Locker #${locker.lockerNo}` : "",
@@ -322,7 +353,9 @@ export default function MonthlyRevenue() {
         key: `locker-income-${locker.id}`,
         isIncome: true,
       })),
-    ].sort((first, second) => dayjs(first.date).valueOf() - dayjs(second.date).valueOf());
+    ]
+      .filter((item) => Number.isFinite(item.timestamp))
+      .sort((first, second) => first.timestamp - second.timestamp);
 
     let incomeCursor = 0;
     let runningBalance = 0;
@@ -330,13 +363,12 @@ export default function MonthlyRevenue() {
 
     return chronologicalItems
       .map((item) => {
-        const itemTimestamp = dayjs(item.date).valueOf();
         const auditEvents: RegularIncomeEvent[] = [];
 
-        if (Number.isFinite(itemTimestamp)) {
+        if (Number.isFinite(item.timestamp)) {
           while (
             incomeCursor < regularIncomeEvents.length &&
-            dayjs(regularIncomeEvents[incomeCursor].date).valueOf() <= itemTimestamp
+            regularIncomeEvents[incomeCursor].timestamp <= item.timestamp
           ) {
             auditEvents.push(regularIncomeEvents[incomeCursor]);
             incomeCursor += 1;
