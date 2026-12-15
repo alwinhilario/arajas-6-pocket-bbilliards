@@ -35,22 +35,11 @@ type MonthBreakdown = {
   paidPendingPaymentIds: string[];
 };
 
-type LedgerEvent = {
+type RegularIncomeEvent = {
   date: string;
-  type:
-    | "Table rates"
-    | "Orders"
-    | "Plasada"
-    | "Locker"
-    | "Bale"
-    | "Utang"
-    | "Utang Income"
-    | "Expenses"
-    | "Pending payments"
-    | `Pending payment - ${string}`;
+  type: "Table rates" | "Orders" | "Plasada" | `Pending payment - ${string}`;
   description: string;
   amount: number;
-  kind: "income" | "expense" | "bale" | "utang";
 };
 
 const getAmount = (amount: string | number | undefined) => Number.parseInt(String(amount || "0"), 10) || 0;
@@ -104,7 +93,7 @@ const readStorageList = async <T,>(key: string): Promise<T[]> => {
 export default function MonthlyRevenue() {
   const [myMonths, setMyMonths] = React.useState<MonthBreakdown[]>([]);
   const [selectedMonth, setSelectedMonth] = React.useState<MonthBreakdown | null>(null);
-  const [selectedExpense, setSelectedExpense] = React.useState<TOutList[number] | null>(null);
+  const [selectedAuditKey, setSelectedAuditKey] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     const load = async () => {
@@ -246,7 +235,7 @@ export default function MonthlyRevenue() {
     );
   }, []);
 
-  const ledgerEvents = React.useMemo<LedgerEvent[]>(() => {
+  const regularIncomeEvents = React.useMemo<RegularIncomeEvent[]>(() => {
     if (!selectedMonth) return [];
 
     return [
@@ -255,28 +244,6 @@ export default function MonthlyRevenue() {
         type: "Table rates" as const,
         description: record.value?.replaceAll("_", " ") || "Table",
         amount: getAmount(record.amount),
-        kind: "income" as const,
-      })),
-      ...selectedMonth.filteredBale.map((record) => ({
-        date: record.date,
-        type: "Bale" as const,
-        description: [record.name, record.remarks].filter(Boolean).join(" - ") || "Bale",
-        amount: getAmount(record.amount),
-        kind: "bale" as const,
-      })),
-      ...selectedMonth.filteredUtang.map((record) => ({
-        date: record.date,
-        type: "Utang" as const,
-        description: [record.name, record.remarks].filter(Boolean).join(" - ") || "Utang",
-        amount: getAmount(record.amount),
-        kind: "utang" as const,
-      })),
-      ...selectedMonth.filteredUtangPayments.map((record) => ({
-        date: record.paidAt || record.date,
-        type: "Utang Income" as const,
-        description: [record.name, record.remarks].filter(Boolean).join(" - ") || "Utang payment",
-        amount: getAmount(record.paidAmount ?? record.amount),
-        kind: "income" as const,
       })),
       ...selectedMonth.filteredOrders
         .filter((record) => !selectedMonth.paidPendingPaymentIds.includes(record.id))
@@ -285,182 +252,131 @@ export default function MonthlyRevenue() {
           type: "Orders" as const,
           description: [record.name, record.item].filter(Boolean).join(" - ") || "Order",
           amount: getAmount(record.amount),
-          kind: "income" as const,
         })),
       ...selectedMonth.filteredPaidPendingPayments.map((payment) => ({
         date: payment.paidAt,
         type: `Pending payment - ${payment.name || "Unknown"}` as const,
         description: payment.item || payment.remarks || payment.name || "Paid pending payment",
         amount: getAmount(payment.amount),
-        kind: "income" as const,
       })),
       ...selectedMonth.filteredPlasada.map((record) => ({
         date: record.date,
         type: "Plasada" as const,
         description: record.label || "Plasada",
         amount: getAmount(record.amount),
-        kind: "income" as const,
       })),
-      ...selectedMonth.filteredLockerPayments.map((record) => ({
-        date: record.date,
-        type: "Locker" as const,
-        description:
-          [
-            record.lockerNo ? `Locker #${record.lockerNo}` : "",
-            record.userName,
-            `${record.months} ${record.months === 1 ? "mo" : "mos"}`,
-            record.remarks,
-          ]
-            .filter(Boolean)
-            .join(" - ") || "Locker",
-        amount: getAmount(record.amount),
-        kind: "income" as const,
-      })),
-      ...selectedMonth.filteredExpenses.map((record) => ({
-        date: record.date,
-        type: "Expenses" as const,
-        description: record.label || record.remarks || "Expense",
-        amount: getAmount(record.amount),
-        kind: "expense" as const,
-      })),
-    ].sort((first, second) => dayjs(second.date).valueOf() - dayjs(first.date).valueOf());
+    ]
+      .filter((event) => dayjs(event.date).isValid())
+      .sort((first, second) => dayjs(first.date).valueOf() - dayjs(second.date).valueOf());
   }, [selectedMonth]);
 
-  const getCurrentAmountThrough = React.useCallback(
-    (date: string) => {
-      const cutoff = dayjs(date);
-      return ledgerEvents.reduce((total, event) => {
-        const eventDate = dayjs(event.date);
-        if (!eventDate.isValid() || eventDate.isAfter(cutoff)) return total;
-        if (event.kind === "income") return total + event.amount;
-        if (event.kind === "expense" || event.kind === "bale" || event.kind === "utang") {
-          return total - event.amount;
+  const monthlyAuditItems = React.useMemo(() => {
+    if (!selectedMonth) return [];
+
+    const chronologicalItems = [
+      ...selectedMonth.filteredExpenses.map((expense, index) => ({
+        type: "Expense" as const,
+        date: expense.date,
+        description: expense.label || expense.remarks || "Expense",
+        amount: getAmount(expense.amount),
+        key: `expense-${expense.date}-${index}`,
+        isIncome: false,
+      })),
+      ...selectedMonth.filteredBale.map((bale) => ({
+        type: "Bale" as const,
+        date: bale.date,
+        description: [bale.name, bale.remarks].filter(Boolean).join(" - ") || "Bale",
+        amount: getAmount(bale.amount),
+        key: `bale-${bale.id}`,
+        isIncome: false,
+      })),
+      ...selectedMonth.filteredUtang.map((utang) => ({
+        type: "Utang" as const,
+        date: utang.date,
+        description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang",
+        amount: getAmount(utang.amount),
+        key: `utang-${utang.id}`,
+        isIncome: false,
+      })),
+      ...selectedMonth.filteredUtangPayments.map((utang) => ({
+        type: "Utang Income" as const,
+        date: utang.paidAt || utang.date,
+        description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang payment",
+        amount: getAmount(utang.paidAmount ?? utang.amount),
+        key: `utang-income-${utang.id}`,
+        isIncome: true,
+      })),
+      ...selectedMonth.filteredLockerPayments.map((locker) => ({
+        type: "Locker Income" as const,
+        date: locker.date,
+        description:
+          [
+            locker.lockerNo ? `Locker #${locker.lockerNo}` : "",
+            locker.userName,
+            `${locker.months} ${locker.months === 1 ? "mo" : "mos"}`,
+            locker.remarks,
+          ]
+            .filter(Boolean)
+            .join(" - ") || "Locker payment",
+        amount: getAmount(locker.amount),
+        key: `locker-income-${locker.id}`,
+        isIncome: true,
+      })),
+    ].sort((first, second) => dayjs(first.date).valueOf() - dayjs(second.date).valueOf());
+
+    let incomeCursor = 0;
+    let runningBalance = 0;
+    let previousDate: string | null = null;
+
+    return chronologicalItems
+      .map((item) => {
+        const itemTimestamp = dayjs(item.date).valueOf();
+        const auditEvents: RegularIncomeEvent[] = [];
+
+        if (Number.isFinite(itemTimestamp)) {
+          while (
+            incomeCursor < regularIncomeEvents.length &&
+            dayjs(regularIncomeEvents[incomeCursor].date).valueOf() <= itemTimestamp
+          ) {
+            auditEvents.push(regularIncomeEvents[incomeCursor]);
+            incomeCursor += 1;
+          }
         }
-        return total;
-      }, 0);
-    },
-    [ledgerEvents],
+
+        const totalIncomeBefore = auditEvents.reduce((total, event) => total + event.amount, 0);
+        const previousBalance = runningBalance;
+        const prevDate = previousDate;
+        runningBalance += totalIncomeBefore + (item.isIncome ? item.amount : -item.amount);
+        previousDate = item.date;
+
+        return {
+          ...item,
+          auditEvents,
+          totalIncomeBefore,
+          previousBalance,
+          previousDate: prevDate,
+          currentAmount: runningBalance,
+        };
+      })
+      .reverse();
+  }, [regularIncomeEvents, selectedMonth]);
+
+  const selectedAuditItem = React.useMemo(
+    () => monthlyAuditItems.find((item) => item.key === selectedAuditKey) ?? null,
+    [monthlyAuditItems, selectedAuditKey],
   );
-
-  const previousExpense = selectedExpense
-    ? selectedMonth?.filteredExpenses
-        .filter((expense) => dayjs(expense.date).isBefore(dayjs(selectedExpense.date)))
-        .sort((first, second) => dayjs(second.date).valueOf() - dayjs(first.date).valueOf())[0]
-    : undefined;
-
-  const getExpenseAuditEvents = React.useCallback(
-    (expense: TOutList[number]) => {
-      const expenseDate = dayjs(expense.date);
-      const previousExpense = selectedMonth?.filteredExpenses
-        .filter((item) => dayjs(item.date).isBefore(expenseDate))
-        .sort((first, second) => dayjs(second.date).valueOf() - dayjs(first.date).valueOf())[0];
-      const previousExpenseDate = previousExpense ? dayjs(previousExpense.date) : null;
-
-      return ledgerEvents.filter(
-        (event) =>
-          event.kind !== "expense" &&
-          dayjs(event.date).isValid() &&
-          (!previousExpenseDate || dayjs(event.date).isAfter(previousExpenseDate)) &&
-          !dayjs(event.date).isAfter(expenseDate),
-      );
-    },
-    [ledgerEvents, selectedMonth],
-  );
-
-  const expenseAuditEvents = React.useMemo(() => {
-    if (!selectedExpense) return [];
-    return getExpenseAuditEvents(selectedExpense);
-  }, [getExpenseAuditEvents, selectedExpense]);
 
   const expenseAuditRows = React.useMemo(() => {
-    if (!selectedExpense) return [];
-    let currentAmount = previousExpense ? getCurrentAmountThrough(previousExpense.date) : 0;
+    if (!selectedAuditItem) return [];
+    let currentAmount = selectedAuditItem.previousBalance;
 
-    return [...expenseAuditEvents]
-      .sort((first, second) => dayjs(first.date).valueOf() - dayjs(second.date).valueOf())
+    return selectedAuditItem.auditEvents
       .map((event) => {
-        if (event.kind === "income") currentAmount += event.amount;
-        if (event.kind === "bale" || event.kind === "utang") currentAmount -= event.amount;
+        currentAmount += event.amount;
         return { ...event, currentAmount };
       })
       .reverse();
-  }, [expenseAuditEvents, getCurrentAmountThrough, previousExpense, selectedExpense]);
-  const currentAmountAfterExpense = selectedExpense ? getCurrentAmountThrough(selectedExpense.date) : 0;
-
-  const getCurrentAmountAtExpense = (expense: TOutList[number]) => {
-    return getCurrentAmountThrough(expense.date);
-  };
-
-  const getCurrentAmountAtBale = (bale: TBaleList[number]) => getCurrentAmountThrough(bale.date);
-  const getCurrentAmountAtUtang = (utang: TUtangList[number]) => getCurrentAmountThrough(utang.date);
-
-  const monthlyAuditItems = selectedMonth
-    ? [
-        ...selectedMonth.filteredExpenses.map((expense, index) => ({
-          type: "Expense" as const,
-          date: expense.date,
-          description: expense.label || expense.remarks || "Expense",
-          amount: getAmount(expense.amount),
-          currentAmount: getCurrentAmountAtExpense(expense),
-          key: `expense-${expense.date}-${index}`,
-          expense,
-          utang: null,
-          isIncome: false,
-        })),
-        ...selectedMonth.filteredBale.map((bale) => ({
-          type: "Bale" as const,
-          date: bale.date,
-          description: [bale.name, bale.remarks].filter(Boolean).join(" - ") || "Bale",
-          amount: getAmount(bale.amount),
-          currentAmount: getCurrentAmountAtBale(bale),
-          key: `bale-${bale.id}`,
-          expense: null,
-          utang: null,
-          isIncome: false,
-        })),
-        ...selectedMonth.filteredUtang.map((utang) => ({
-          type: "Utang" as const,
-          date: utang.date,
-          description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang",
-          amount: getAmount(utang.amount),
-          currentAmount: getCurrentAmountAtUtang(utang),
-          key: `utang-${utang.id}`,
-          expense: null,
-          utang,
-          isIncome: false,
-        })),
-        ...selectedMonth.filteredUtangPayments.map((utang) => ({
-          type: "Utang Income" as const,
-          date: utang.paidAt || utang.date,
-          description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang payment",
-          amount: getAmount(utang.paidAmount ?? utang.amount),
-          currentAmount: getCurrentAmountThrough(utang.paidAt || utang.date),
-          key: `utang-income-${utang.id}`,
-          expense: null,
-          utang,
-          isIncome: true,
-        })),
-        ...selectedMonth.filteredLockerPayments.map((locker) => ({
-          type: "Locker Income" as const,
-          date: locker.date,
-          description:
-            [
-              locker.lockerNo ? `Locker #${locker.lockerNo}` : "",
-              locker.userName,
-              `${locker.months} ${locker.months === 1 ? "mo" : "mos"}`,
-              locker.remarks,
-            ]
-              .filter(Boolean)
-              .join(" - ") || "Locker payment",
-          amount: getAmount(locker.amount),
-          currentAmount: getCurrentAmountThrough(locker.date),
-          key: `locker-income-${locker.id}`,
-          expense: null,
-          utang: null,
-          isIncome: true,
-        })),
-      ].sort((first, second) => dayjs(second.date).valueOf() - dayjs(first.date).valueOf())
-    : [];
+  }, [selectedAuditItem]);
 
   return (
     <Card className='space-y-5 p-5'>
@@ -522,7 +438,7 @@ export default function MonthlyRevenue() {
                       <Button
                         className='cursor-pointer'
                         onClick={() => {
-                          setSelectedExpense(null);
+                          setSelectedAuditKey(null);
                           setSelectedMonth(item);
                         }}
                       >
@@ -547,25 +463,25 @@ export default function MonthlyRevenue() {
         onOpenChange={(open) => {
           if (!open) {
             setSelectedMonth(null);
-            setSelectedExpense(null);
+            setSelectedAuditKey(null);
           }
         }}
       >
         <DialogContent className='max-h-[90vh] w-[calc(100%-2rem)] max-w-6xl overflow-y-auto sm:max-w-6xl'>
           <DialogHeader>
             <DialogTitle>
-              {selectedExpense
-                ? `${selectedExpense.label || "Expense"} Audit`
+              {selectedAuditItem
+                ? `${selectedAuditItem.description} Audit`
                 : `${selectedMonth?.label} Expense Audits`}
             </DialogTitle>
             <DialogDescription>
-              {selectedExpense ? (
+              {selectedAuditItem ? (
                 <>
-                  {previousExpense ? (
+                  {selectedAuditItem.previousDate ? (
                     <>
                       Changes since{" "}
                       <span className='text-blue-500'>
-                        {dayjs(previousExpense.date).format("MMM D, YYYY h:mm A")}
+                        {dayjs(selectedAuditItem.previousDate).format("MMM D, YYYY h:mm A")}
                       </span>
                     </>
                   ) : (
@@ -573,36 +489,52 @@ export default function MonthlyRevenue() {
                   )}{" "}
                   through{" "}
                   <span className='text-blue-500'>
-                    {dayjs(selectedExpense.date).format("MMM D, YYYY h:mm A")}
+                    {dayjs(selectedAuditItem.date).format("MMM D, YYYY h:mm A")}
                   </span>
                   .
                 </>
               ) : (
-                "Select an expense to view income and pending-payment changes since the previous expense."
+                "Select an entry to view income and pending-payment changes since the previous audit entry."
               )}
             </DialogDescription>
           </DialogHeader>
 
           {selectedMonth && (
             <>
-              {selectedExpense ? (
+              {selectedAuditItem ? (
                 <>
                   <div className='flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3'>
                     <div>
-                      <div className='font-semibold'>
-                        {selectedExpense.label || selectedExpense.remarks || "Expense"}
-                      </div>
+                      <div className='font-semibold'>{selectedAuditItem.description}</div>
                       <div className='text-sm text-muted-foreground'>
-                        {dayjs(selectedExpense.date).format("MMM D, YYYY h:mm A")} · Expense{" "}
-                        <span className='font-semibold text-red-500'>
-                          -{convertCurrency(getAmount(selectedExpense.amount))}
+                        {dayjs(selectedAuditItem.date).format("MMM D, YYYY h:mm A")} ·{" "}
+                        {selectedAuditItem.type}{" "}
+                        <span
+                          className={`font-semibold ${
+                            selectedAuditItem.isIncome
+                              ? "text-green-600"
+                              : selectedAuditItem.type === "Bale" || selectedAuditItem.type === "Utang"
+                                ? "text-blue-500"
+                                : "text-red-500"
+                          }`}
+                        >
+                          {selectedAuditItem.isIncome ? "+" : "-"}
+                          {convertCurrency(selectedAuditItem.amount)}
                         </span>
                       </div>
                     </div>
                     <div className='text-right'>
-                      <div className='text-sm'>Balance after this expense</div>
+                      <div className='text-sm'>Total Income before this entry</div>
+                      <div className='font-bold text-green-600'>
+                        +{convertCurrency(selectedAuditItem.totalIncomeBefore, false)}
+                      </div>
+                      <div className='mt-2 text-sm'>
+                        {selectedAuditItem.type === "Expense"
+                          ? "Balance after this expense"
+                          : "Balance after this entry"}
+                      </div>
                       <div className='font-bold text-green-500'>
-                        {convertCurrency(currentAmountAfterExpense)}
+                        {convertCurrency(selectedAuditItem.currentAmount)}
                       </div>
                       <div className='mt-2 text-sm'>Current month-to-date income</div>
                       <div className='font-bold text-green-500'>
@@ -610,7 +542,7 @@ export default function MonthlyRevenue() {
                       </div>
                     </div>
                   </div>
-                  <Button size='xl' onClick={() => setSelectedExpense(null)}>
+                  <Button size='xl' onClick={() => setSelectedAuditKey(null)}>
                     Back to expense audits
                   </Button>
                   <div className='max-h-[55vh] overflow-auto'>
@@ -635,17 +567,8 @@ export default function MonthlyRevenue() {
                                   {event.description}
                                 </div>
                               </TableCell>
-                              <TableCell
-                                className={`text-right font-medium ${
-                                  event.kind === "income"
-                                    ? "text-green-600"
-                                    : event.kind === "bale" || event.kind === "utang"
-                                      ? "text-blue-500"
-                                      : "text-amber-600"
-                                }`}
-                              >
-                                {event.kind === "bale" || event.kind === "utang" ? "-" : "+"}
-                                {convertCurrency(event.amount, false)}
+                              <TableCell className='text-right font-medium text-green-600'>
+                                +{convertCurrency(event.amount, false)}
                               </TableCell>
                               <TableCell className='text-right font-semibold text-green-500'>
                                 {convertCurrency(event.currentAmount)}
@@ -655,7 +578,7 @@ export default function MonthlyRevenue() {
                         ) : (
                           <TableRow>
                             <TableCell colSpan={5} className='py-8 text-center text-muted-foreground'>
-                              No income or pending-payment records before this expense.
+                              No income or pending-payment records before this entry.
                             </TableCell>
                           </TableRow>
                         )}
@@ -681,13 +604,7 @@ export default function MonthlyRevenue() {
                       <TableBody>
                         {monthlyAuditItems.length > 0 ? (
                           monthlyAuditItems.map((item) => {
-                            const auditEvents = item.expense ? getExpenseAuditEvents(item.expense) : [];
-                            const auditEventCount = auditEvents.length;
-                            const hasIncome = auditEvents.some((event) => event.kind === "income");
-                            const totalIncomeBeforeExpense = auditEvents.reduce(
-                              (total, event) => (event.kind === "income" ? total + event.amount : total),
-                              0,
-                            );
+                            const auditEventCount = item.auditEvents.length;
 
                             return (
                               <TableRow key={item.key}>
@@ -706,14 +623,8 @@ export default function MonthlyRevenue() {
                                 <TableCell className='max-w-72 whitespace-normal'>
                                   {item.description}
                                 </TableCell>
-                                <TableCell
-                                  className={`text-right ${
-                                    item.expense ? "font-medium text-green-600" : "text-muted-foreground"
-                                  }`}
-                                >
-                                  {item.expense
-                                    ? `+${convertCurrency(totalIncomeBeforeExpense, false)}`
-                                    : "—"}
+                                <TableCell className='text-right font-medium text-green-600'>
+                                  +{convertCurrency(item.totalIncomeBefore, false)}
                                 </TableCell>
                                 <TableCell
                                   className={`text-right font-medium ${
@@ -731,8 +642,8 @@ export default function MonthlyRevenue() {
                                   {convertCurrency(item.currentAmount)}
                                 </TableCell>
                                 <TableCell className='text-right'>
-                                  {item.expense && hasIncome && (
-                                    <Button size='sm' onClick={() => setSelectedExpense(item.expense)}>
+                                  {auditEventCount > 0 && (
+                                    <Button size='sm' onClick={() => setSelectedAuditKey(item.key)}>
                                       View details ({auditEventCount})
                                     </Button>
                                   )}
