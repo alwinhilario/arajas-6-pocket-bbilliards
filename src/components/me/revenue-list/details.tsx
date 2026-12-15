@@ -42,6 +42,7 @@ export default function DailyReport({ data }: { data: any }) {
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Item</TableHead>
+              <TableHead>Quantity</TableHead>
               <TableHead>Amount</TableHead>
               <TableHead>MOP</TableHead>
               <TableHead>Remarks</TableHead>
@@ -57,6 +58,7 @@ export default function DailyReport({ data }: { data: any }) {
                 <TableRow key={row.id}>
                   <TableCell>{row.name}</TableCell>
                   <TableCell>{findItem?.label || "N/A"}</TableCell>
+                  <TableCell>{row.quantity || "-"}</TableCell>
                   <TableCell>₱{row.amount}</TableCell>
                   <TableCell>{row.mop || "-"}</TableCell>
                   <TableCell>{row.remarks || "-"}</TableCell>

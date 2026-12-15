@@ -4,6 +4,7 @@ import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
 import { TInventoryList, TOptions, TOtherOrdersOpts, TOtherOrdersOptsData } from "../tables/types";
 
 import OtherOrder, { capitalizeFirstLetter } from "./other-order";
+import { computeOrderAmount } from "./order-utils";
 import { INVENTORY_OPTS, NAME_OPTS } from "@/app/constants";
 import { filterObject } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
@@ -19,7 +20,7 @@ import { IoWarning } from "react-icons/io5";
 export default function OtherOrders() {
   const [otherOrders, setOtherOrders] = React.useState<TOtherOrdersOpts>([]);
   const [nameOpts, setNameOpts] = React.useState<TOptions>([]);
-  const [inventoryOpts, setInventoryOpts] = React.useState<TOptions>([]);
+  const [inventoryOpts, setInventoryOpts] = React.useState<TInventoryList>([]);
   const { value } = React.useContext(SESSION_CONTEXT);
   const [isOpen, setIsOpen] = React.useState(false);
 
@@ -63,6 +64,7 @@ export default function OtherOrders() {
     id: "",
     name: "",
     item: "",
+    quantity: "1",
     amount: "",
     remarks: "",
     mop: "",
@@ -182,6 +184,10 @@ export default function OtherOrders() {
                           id: dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
                           label: capitalizeFirstLetter(add),
                           value: dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
+                          amount: "",
+                          total_stock: "",
+                          remaining: "",
+                          remarks: "",
                         },
                       ];
 
@@ -189,35 +195,56 @@ export default function OtherOrders() {
                       setInventoryOpts(v);
                     }}
                     onValueChange={async (v) => {
-                      const getAmount = inventoryOpts?.find((x) => x?.value === v);
-
-                      // @ts-expect-error
-                      setState((prevState) => ({
-                        ...prevState,
-                        item: v,
-                        amount: (() => {
-                          if (getAmount?.amount !== prevState?.amount && getAmount?.amount) {
-                            return getAmount?.amount || "";
-                          }
-
-                          return prevState?.amount || "";
-                        })(),
-                      }));
+                      setState((prevState) => {
+                        const nextQty = prevState?.quantity || "1";
+                        return {
+                          ...prevState,
+                          item: v,
+                          quantity: nextQty,
+                          amount: computeOrderAmount(inventoryOpts, v, nextQty, prevState?.amount || ""),
+                        };
+                      });
                     }}
                   />
                 </div>
 
-                <div className='space-y-1'>
-                  <div className='font-semibold'>Amount</div>
-                  <Input
-                    placeholder='Amount'
-                    className=''
-                    type='number'
-                    value={state?.amount}
-                    onChange={(v) => {
-                      setState((prevState) => ({ ...prevState, amount: v.target.value }));
-                    }}
-                  />
+                <div className='grid grid-cols-2 gap-3'>
+                  <div className='space-y-1'>
+                    <div className='font-semibold'>Quantity</div>
+                    <Input
+                      placeholder='Quantity'
+                      className=''
+                      type='number'
+                      min={1}
+                      value={state?.quantity ?? ""}
+                      onChange={(v) => {
+                        const nextQty = v.target.value;
+                        setState((prevState) => ({
+                          ...prevState,
+                          quantity: nextQty,
+                          amount: computeOrderAmount(
+                            inventoryOpts,
+                            prevState?.item || "",
+                            nextQty,
+                            prevState?.amount || "",
+                          ),
+                        }));
+                      }}
+                    />
+                  </div>
+
+                  <div className='space-y-1'>
+                    <div className='font-semibold'>Amount</div>
+                    <Input
+                      placeholder='Amount'
+                      className=''
+                      type='number'
+                      value={state?.amount}
+                      onChange={(v) => {
+                        setState((prevState) => ({ ...prevState, amount: v.target.value }));
+                      }}
+                    />
+                  </div>
                 </div>
                 <div className='space-y-1'>
                   <div className='font-semibold'>Remarks</div>
@@ -272,6 +299,7 @@ export default function OtherOrders() {
                         id: "",
                         name: "",
                         item: "",
+                        quantity: "1",
                         amount: "",
                         remarks: "",
                         mop: "",
@@ -313,6 +341,7 @@ export default function OtherOrders() {
 
                 setState((prevState) => ({
                   ...prevState,
+                  quantity: prevState?.quantity || "1",
                   date: dayjs().format("YYYY/MM/DD hh:mm A"),
                   id: dayjs().format("YYYY/MM/DD HH:mm:ss.SSS"),
                 }));
@@ -344,7 +373,15 @@ export default function OtherOrders() {
         <div className='relative space-y-5 flex flex-col'>
           {filtered?.length > 0 && (
             <>
-              <div>
+              <div className='space-y-3'>
+                <div className='flex items-center gap-2'>
+                  <div className='w-40 font-black uppercase text-gray-600'>Name</div>
+                  <div className='w-80 font-black uppercase text-gray-600'>Product</div>
+                  <div className='w-20 font-black uppercase text-gray-600'>QTY</div>
+                  <div className='w-36 font-black uppercase text-gray-600'>Amount</div>
+                  <div className='w-60 font-black uppercase text-gray-600'>Remarks</div>
+                  <div className='w-48 font-black uppercase text-gray-600'>Date</div>
+                </div>
                 <div className='space-y-1'>
                   {filtered?.map((item, key) => {
                     return (

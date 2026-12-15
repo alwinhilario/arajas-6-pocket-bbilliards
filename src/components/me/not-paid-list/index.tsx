@@ -57,6 +57,7 @@ export default function NotPaidList() {
           item,
           name,
           mop,
+          quantity,
           amount,
           date,
           remarks,
@@ -82,6 +83,7 @@ export default function NotPaidList() {
         acc[name].items.push({
           id,
           item,
+          quantity,
           amount,
           date,
           mop,
@@ -322,6 +324,7 @@ export default function NotPaidList() {
               <div className='flex items-center gap-2 pb-5'>
                 <div className='w-32 font-black p-0.5 px-3 text-gray-600'>NAME</div>
                 <div className='w-68 font-black p-0.5 px-5 text-gray-600'>ITEM</div>
+                <div className='w-20 font-black p-0.5 px-4 text-gray-600'>QTY</div>
                 <div className='w-28 font-black p-0.5 px-7 text-gray-600'>AMOUNT</div>
                 <div className='w-80 font-black p-0.5 px-5 text-gray-600'>REMARKS</div>
                 <div className='w-48 font-black p-0.5 px-5 text-gray-600'>DATE</div>
@@ -356,6 +359,7 @@ export default function NotPaidList() {
                                         return "--";
                                       })()}
                                     </div>
+                                    <div className='w-20 p-2 px-3'>{x?.quantity || "--"}</div>
                                     <div className='w-28 p-2 px-3'>{x?.amount}</div>
                                     <div className='w-80 p-2 px-3'>
                                       {formatPendingRemarksWithMemberName(

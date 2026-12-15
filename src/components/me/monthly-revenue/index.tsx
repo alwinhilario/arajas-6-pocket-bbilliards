@@ -65,7 +65,6 @@ const getMonthTotals = (month: MonthBreakdown) => {
   const totalUtangPaid = sumAmounts(paidUtang.map((entry) => ({ amount: entry.paidAmount ?? entry.amount })));
   const totalUtangUnpaid = sumAmounts(unpaidUtang);
   const totalUtangIssued = sumAmounts(month.filteredUtang);
-  const totalUtang = totalUtangIssued;
   const totalUtangPayments = sumAmounts(
     month.filteredUtangPayments.map((entry) => ({ amount: entry.paidAmount ?? entry.amount })),
   );
@@ -88,7 +87,6 @@ const getMonthTotals = (month: MonthBreakdown) => {
     totalBale,
     totalUtangPaid,
     totalUtangUnpaid,
-    totalUtang,
     totalExpenses,
     totalIncome: totalAmount - totalExpenses - totalBale - totalUtangIssued + totalUtangPayments,
   };
@@ -408,7 +406,6 @@ export default function MonthlyRevenue() {
           expense,
           utang: null,
           isIncome: false,
-          paymentStatus: "—",
         })),
         ...selectedMonth.filteredBale.map((bale) => ({
           type: "Bale" as const,
@@ -420,7 +417,6 @@ export default function MonthlyRevenue() {
           expense: null,
           utang: null,
           isIncome: false,
-          paymentStatus: "—",
         })),
         ...selectedMonth.filteredUtang.map((utang) => ({
           type: "Utang" as const,
@@ -432,7 +428,6 @@ export default function MonthlyRevenue() {
           expense: null,
           utang,
           isIncome: false,
-          paymentStatus: utang.paidAt ? "Paid" : "Unpaid",
         })),
         ...selectedMonth.filteredUtangPayments.map((utang) => ({
           type: "Utang Income" as const,
@@ -444,7 +439,6 @@ export default function MonthlyRevenue() {
           expense: null,
           utang,
           isIncome: true,
-          paymentStatus: utang.paidAt ? "Paid" : "Unpaid",
         })),
         ...selectedMonth.filteredLockerPayments.map((locker) => ({
           type: "Locker Income" as const,
@@ -464,7 +458,6 @@ export default function MonthlyRevenue() {
           expense: null,
           utang: null,
           isIncome: true,
-          paymentStatus: `Paid (${locker.mop.toUpperCase()})`,
         })),
       ].sort((first, second) => dayjs(second.date).valueOf() - dayjs(first.date).valueOf())
     : [];
@@ -487,7 +480,6 @@ export default function MonthlyRevenue() {
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL BALE</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>PAID UTANG</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>UNPAID UTANG</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL UTANG</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL EXPENSES</TableHead>
               <TableHead className='font-bold px-2 text-gray-600'>TOTAL INCOME</TableHead>
               <TableHead className='font-bold px-2 '></TableHead>
@@ -520,9 +512,6 @@ export default function MonthlyRevenue() {
                     <TableCell className='font-bold text-red-500'>
                       -{convertCurrency(totals.totalUtangUnpaid, false)}
                     </TableCell>
-                    <TableCell className='font-bold text-blue-500'>
-                      -{convertCurrency(totals.totalUtang, false)}
-                    </TableCell>
                     <TableCell className='text-red-400 font-bold'>
                       -{convertCurrency(totals.totalExpenses, false)}
                     </TableCell>
@@ -545,7 +534,7 @@ export default function MonthlyRevenue() {
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={14} className='text-center pt-5 text-gray-400'>
+                <TableCell colSpan={13} className='text-center pt-5 text-gray-400'>
                   No data found...
                 </TableCell>
               </TableRow>
@@ -562,7 +551,7 @@ export default function MonthlyRevenue() {
           }
         }}
       >
-        <DialogContent className='max-h-[90vh] w-[calc(100%-2rem)] max-w-5xl overflow-y-auto sm:max-w-5xl'>
+        <DialogContent className='max-h-[90vh] w-[calc(100%-2rem)] max-w-6xl overflow-y-auto sm:max-w-6xl'>
           <DialogHeader>
             <DialogTitle>
               {selectedExpense
@@ -683,9 +672,9 @@ export default function MonthlyRevenue() {
                           <TableHead>Date &amp; time</TableHead>
                           <TableHead>Type</TableHead>
                           <TableHead>Description</TableHead>
+                          <TableHead className='text-right'>Total Income before expense</TableHead>
                           <TableHead className='text-right'>Amount</TableHead>
                           <TableHead className='text-right'>Balance after Expense </TableHead>
-                          <TableHead>Payment status</TableHead>
                           <TableHead></TableHead>
                         </TableRow>
                       </TableHeader>
@@ -695,6 +684,10 @@ export default function MonthlyRevenue() {
                             const auditEvents = item.expense ? getExpenseAuditEvents(item.expense) : [];
                             const auditEventCount = auditEvents.length;
                             const hasIncome = auditEvents.some((event) => event.kind === "income");
+                            const totalIncomeBeforeExpense = auditEvents.reduce(
+                              (total, event) => (event.kind === "income" ? total + event.amount : total),
+                              0,
+                            );
 
                             return (
                               <TableRow key={item.key}>
@@ -714,6 +707,15 @@ export default function MonthlyRevenue() {
                                   {item.description}
                                 </TableCell>
                                 <TableCell
+                                  className={`text-right ${
+                                    item.expense ? "font-medium text-green-600" : "text-muted-foreground"
+                                  }`}
+                                >
+                                  {item.expense
+                                    ? `+${convertCurrency(totalIncomeBeforeExpense, false)}`
+                                    : "—"}
+                                </TableCell>
+                                <TableCell
                                   className={`text-right font-medium ${
                                     item.type === "Bale" || item.type === "Utang"
                                       ? "text-blue-500"
@@ -728,7 +730,6 @@ export default function MonthlyRevenue() {
                                 <TableCell className='text-right font-semibold text-green-500'>
                                   {convertCurrency(item.currentAmount)}
                                 </TableCell>
-                                <TableCell>{item.paymentStatus}</TableCell>
                                 <TableCell className='text-right'>
                                   {item.expense && hasIncome && (
                                     <Button size='sm' onClick={() => setSelectedExpense(item.expense)}>

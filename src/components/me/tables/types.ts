@@ -51,6 +51,7 @@ export type TOtherOrdersOptsData = {
   item: string;
   name: string;
   mop: string;
+  quantity?: string;
   amount: string;
   date: string;
   remarks: string;

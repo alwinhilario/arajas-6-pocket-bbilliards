@@ -9,6 +9,7 @@ import dayjs from "dayjs";
 import storage, { updateStorageItem } from "@/lib/localforage";
 import { recordPaidPendingPayments } from "@/lib/pending-payment-audit";
 import { isEmpty } from "lodash";
+import { computeOrderAmount } from "./order-utils";
 
 export function capitalizeFirstLetter(str) {
   if (!str) return ""; // Handle empty strings safely
@@ -123,36 +124,33 @@ export default function OtherOrder({
           setInventoryOpts(v);
         }}
         onValueChange={async (v) => {
-          const getAmount = inventoryOpts?.find((x) => x?.value === v);
+          const itemLabel = inventoryOpts?.find((option) => option?.value === v)?.label || v;
 
           await updatePendingPayments((pendingPayments) => {
             const dataExists = pendingPayments.some((item) => item.id === data.id);
             if (dataExists) {
-              return pendingPayments.map((item) =>
-                item.id === data.id
-                  ? {
-                      ...data,
-                      item: inventoryOpts?.find((option) => option?.value === v)?.label,
-                      amount:
-                        getAmount?.amount !== item.amount && getAmount?.amount
-                          ? getAmount.amount
-                          : item.amount || "",
-                      date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                    }
-                  : item,
-              );
+              return pendingPayments.map((item) => {
+                if (item.id !== data.id) return item;
+                const nextQty = item.quantity || data?.quantity || "1";
+                return {
+                  ...data,
+                  item: itemLabel,
+                  quantity: nextQty,
+                  amount: computeOrderAmount(inventoryOpts, v, nextQty, item.amount || ""),
+                  date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
+                };
+              });
             }
 
             if (!data?.mop) {
+              const nextQty = data?.quantity || "1";
               return [
                 ...pendingPayments,
                 {
                   ...data,
-                  item: inventoryOpts?.find((option) => option?.value === v)?.label,
-                  amount:
-                    getAmount?.amount !== data?.amount && getAmount?.amount
-                      ? getAmount.amount
-                      : data?.amount || "",
+                  item: itemLabel,
+                  quantity: nextQty,
+                  amount: computeOrderAmount(inventoryOpts, v, nextQty, data?.amount || ""),
                   date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
                 },
               ];
@@ -164,19 +162,83 @@ export default function OtherOrder({
           // @ts-expect-error
           setOtherOrders((prevState) =>
             prevState?.map((x, y) => {
-              const getAmount = inventoryOpts?.find((x) => x?.value === v);
-
               if (x?.id === data?.id) {
+                const nextQty = x?.quantity || "1";
                 return {
                   ...x,
                   item: v,
-                  amount: (() => {
-                    if (getAmount?.amount !== x?.amount && getAmount?.amount) {
-                      return getAmount?.amount || "";
-                    }
+                  quantity: nextQty,
+                  amount: computeOrderAmount(inventoryOpts, v, nextQty, x?.amount || ""),
+                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
+                };
+              }
 
-                    return x?.amount || "";
-                  })(),
+              return x;
+            }),
+          );
+        }}
+      />
+      <Input
+        placeholder='Qty'
+        className='w-20'
+        type='number'
+        min={1}
+        value={data?.quantity ?? ""}
+        disabled={Boolean(data?.mop)}
+        onChange={(v) => {
+          const quantity = v.target.value;
+          const nextAmount = computeOrderAmount(
+            inventoryOpts,
+            data?.item || "",
+            quantity,
+            data?.amount || "",
+          );
+
+          const syncPending = async () => {
+            await updatePendingPayments((pendingPayments) => {
+              const dataExists = pendingPayments.some((item) => item.id === data.id);
+              if (dataExists) {
+                return pendingPayments.map((item) =>
+                  item.id === data.id
+                    ? {
+                        ...data,
+                        quantity,
+                        amount: nextAmount,
+                        date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
+                        item: item.item,
+                      }
+                    : item,
+                );
+              }
+
+              return !data?.mop
+                ? [
+                    ...pendingPayments,
+                    {
+                      ...data,
+                      quantity,
+                      amount: nextAmount,
+                      date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
+                    },
+                  ]
+                : pendingPayments;
+            });
+          };
+
+          setOtherOrders((prevState) =>
+            prevState?.map((x, y) => {
+              if (x?.id === data?.id) {
+                syncPending();
+
+                return {
+                  ...x,
+                  quantity,
+                  amount: computeOrderAmount(
+                    inventoryOpts,
+                    x?.item || "",
+                    quantity,
+                    x?.amount || "",
+                  ),
                   date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
                 };
               }
@@ -188,7 +250,7 @@ export default function OtherOrder({
       />
       <Input
         placeholder='Amount'
-        className='w-28'
+        className='w-36'
         type='number'
         value={data?.amount}
         disabled={data?.mop}

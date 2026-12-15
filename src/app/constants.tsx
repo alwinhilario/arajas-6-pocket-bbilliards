@@ -7,6 +7,7 @@ export const OTHER_ORDERS = [
     item: "",
     name: "",
     mop: "",
+    quantity: "",
     amount: "",
     date: "",
     remarks: "",
