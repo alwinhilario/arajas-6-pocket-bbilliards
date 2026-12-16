@@ -21,20 +21,22 @@ interface IProviderProps {
   children: React.ReactNode;
 }
 
+export const DAILY_RESET_HOUR = 11;
+
 export const getSessionDateRange = (now = dayjs()) => {
-  const today8AM = now.hour(8).minute(0).second(0).millisecond(0);
-  const isPastOrEqual8AM = now.isSameOrAfter(today8AM, "second");
+  const todayReset = now.hour(DAILY_RESET_HOUR).minute(0).second(0).millisecond(0);
+  const isPastOrEqualReset = now.isSameOrAfter(todayReset, "second");
 
   return {
-    date_from: isPastOrEqual8AM ? today8AM : today8AM.subtract(1, "day"),
-    date_to: isPastOrEqual8AM ? today8AM.add(1, "day") : today8AM,
+    date_from: isPastOrEqualReset ? todayReset : todayReset.subtract(1, "day"),
+    date_to: isPastOrEqualReset ? todayReset.add(1, "day") : todayReset,
   };
 };
 
 const STATE = {
   date: {
-    date_from: dayjs().set("hour", 8).set("minute", 0).set("second", 0),
-    date_to: dayjs().add(1, "day").set("hour", 8).set("minute", 0).set("second", 0),
+    date_from: dayjs().set("hour", DAILY_RESET_HOUR).set("minute", 0).set("second", 0),
+    date_to: dayjs().add(1, "day").set("hour", DAILY_RESET_HOUR).set("minute", 0).set("second", 0),
   },
 };
 export const SESSION_CONTEXT = React.createContext<IContextProps>(STATE);

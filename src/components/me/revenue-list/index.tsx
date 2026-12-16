@@ -6,7 +6,7 @@ import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "../tables/t
 import { Badge } from "@/components/ui/badge";
 import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
 import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
-import { SESSION_CONTEXT } from "@/app/provider";
+import { DAILY_RESET_HOUR, SESSION_CONTEXT } from "@/app/provider";
 import dayjs from "dayjs";
 import { isEmpty } from "lodash";
 import { OTHER_ORDERS, PLASADA_LIST } from "@/app/constants";
@@ -42,16 +42,20 @@ export default function RevenueList() {
 
     while (currentDate.isBefore(to) || currentDate.isSame(to, "day")) {
       arr.push({
-        dateStringFrom: currentDate.set("hour", 8).set("minute", 0).set("second", 0),
+        dateStringFrom: currentDate.set("hour", DAILY_RESET_HOUR).set("minute", 0).set("second", 0),
         dateStringFrom2: currentDate
-          .set("hour", 8)
+          .set("hour", DAILY_RESET_HOUR)
           .set("minute", 0)
           .set("second", 0)
           .format("MMM DD, YYYY hh:mm A"),
-        dateStringTo: currentDate.add(1, "day").set("hour", 8).set("minute", 0).set("second", 0),
+        dateStringTo: currentDate
+          .add(1, "day")
+          .set("hour", DAILY_RESET_HOUR)
+          .set("minute", 0)
+          .set("second", 0),
         dateStringto2: currentDate
           .add(1, "day")
-          .set("hour", 8)
+          .set("hour", DAILY_RESET_HOUR)
           .set("minute", 0)
           .set("second", 0)
           .format("MMM DD, YYYY hh:mm A"),

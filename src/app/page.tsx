@@ -65,7 +65,7 @@ const LiveClock = React.memo(function LiveClock() {
     <div className='font-black'>
       <div className='flex items-end'>
         <div className='text-xl'>{currentDay ? currentDay.format("MMMM DD, YYYY") : "-"}</div>
-        <div className='pl-2 font-normal text-sm'>(8AM - 8AM)</div>
+        <div className='pl-2 font-normal text-sm'>(11AM - 11AM)</div>
       </div>
       <div className='text-5xl text-green-500'>{currentDay ? currentDay.format("hh:mm:ss A") : "-"}</div>
     </div>
