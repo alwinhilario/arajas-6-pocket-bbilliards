@@ -1,21 +1,46 @@
 import React from "react";
 import { Card } from "@/components/ui/card";
-import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
-import { TInventoryList, TOtherOrdersOpts, TPendingPaymentOpts, TTableOpts } from "../tables/types";
-import { INVENTORY_OPTS, OTHER_ORDERS } from "@/app/constants";
+import storage, { updateStorageItem } from "@/lib/localforage";
+import {
+  TInventoryList,
+  TOtherOrdersOpts,
+  TOtherOrdersOptsData,
+  TPendingPaymentOpts,
+  TTableOpts,
+  TTableOptsData,
+} from "../tables/types";
+import { INVENTORY_OPTS } from "@/app/constants";
 import dayjs from "dayjs";
 import Payment from "../payment";
 import { FaTrash } from "react-icons/fa";
+import { FaPesoSign } from "react-icons/fa6";
 import { Button } from "@/components/ui/button";
 import Table from "../tables/table";
-import clsx from "clsx";
 import { isEmpty } from "lodash";
-import { IoWarning } from "react-icons/io5";
-import { recordPaidPendingPayments } from "@/lib/pending-payment-audit";
+import { recordPaidPendingPayments, removePaidPendingPaymentAudit } from "@/lib/pending-payment-audit";
+import { syncUnpaidPlasadaToPending, updatePlasadaPaymentMethod } from "@/lib/plasada-pending";
 import {
   formatPendingRemarksWithMemberName,
   settleMembershipForPaidTableIds,
 } from "@/lib/membership-rewards";
+
+const parseAmountValue = (amount?: string) => {
+  const parsed = Number.parseFloat(amount || "0");
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatPhpAmount = (amount: number) =>
+  `PHP ${amount.toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const isNonEmptyPendingEntry = (
+  entry: TOtherOrdersOptsData | null | undefined,
+): entry is TOtherOrdersOptsData =>
+  Boolean(
+    entry && (entry.name || entry.item || entry.amount || entry.date || entry.remarks || entry.is_plasada),
+  );
 
 export default function NotPaidList() {
   const [tables, setTables] = React.useState<TOtherOrdersOpts>([]);
@@ -26,15 +51,17 @@ export default function NotPaidList() {
 
   React.useEffect(() => {
     const load = async () => {
-      const data = ((await storage.getItem("pending_payment")) || OTHER_ORDERS) as TOtherOrdersOpts;
+      await syncUnpaidPlasadaToPending();
+      const data = ((await storage.getItem("pending_payment")) || []) as TOtherOrdersOpts;
       const data1 = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
       const allTables = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
 
-      setTables(data);
+      setTables(Array.isArray(data) ? data.filter(isNonEmptyPendingEntry) : []);
       setInventoryOpts(data1);
       setAllTablesList(allTables);
     };
 
+    load();
     const t = setInterval(() => {
       load();
     }, 1000);
@@ -42,85 +69,144 @@ export default function NotPaidList() {
     return () => {
       clearInterval(t);
     };
-    // return onStorageChange(["pending_payment", "inventory_list"], () => {
-    //   load();
-    // });
   }, []);
 
-  const totalAmount = tables?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+  const totalAmount = tables?.reduce((acc, item) => acc + parseAmountValue(item?.amount), 0);
 
-  const result = Object.values(
-    tables?.reduce(
-      (
-        acc,
-        {
-          item,
-          name,
-          mop,
-          quantity,
-          amount,
-          date,
-          remarks,
-          id,
-          is_table,
-          membership_user_id,
-          membership_user_name,
-        },
-      ) => {
-        if (!acc[name]) {
-          acc[name] = {
-            name,
-            total: 0,
-            items: [],
-            mop,
-            date,
-            remarks,
-            id,
-            is_table,
-          };
-        }
+  const plasadaPendingItems = React.useMemo(
+    () =>
+      tables
+        .filter((entry) => Boolean(entry?.is_plasada))
+        .sort((a, b) => (a?.date || "").localeCompare(b?.date || "")),
+    [tables],
+  );
 
-        acc[name].items.push({
-          id,
-          item,
-          quantity,
-          amount,
-          date,
-          mop,
-          remarks,
-          is_table,
-          membership_user_id,
-          membership_user_name,
-        });
+  const plasadaUnpaidTotal = React.useMemo(
+    () =>
+      plasadaPendingItems.reduce(
+        (acc, item) => (!item?.mop || item.mop.length <= 0 ? acc + parseAmountValue(item?.amount) : acc),
+        0,
+      ),
+    [plasadaPendingItems],
+  );
 
-        if (!mop || mop?.length <= 0) {
-          acc[name].total = parseInt(acc[name].total || "0") + parseInt(amount || "0");
-        }
+  const regularPendingItems = React.useMemo(() => tables.filter((entry) => !entry?.is_plasada), [tables]);
 
-        return acc;
-      },
-      {},
-    ),
-  )
-    .sort((a, b) => (a?.name || "")?.localeCompare(b.name))
-    .map((group) => ({
-      ...group,
-      items: group.items.sort((a, b) => {
-        return (a.item || "").localeCompare(b.item);
-      }),
-    })) as TPendingPaymentOpts;
+  const myResult = React.useMemo(
+    () =>
+      Object.values(
+        regularPendingItems?.reduce(
+          (
+            acc,
+            {
+              item,
+              name,
+              mop,
+              quantity,
+              amount,
+              date,
+              remarks,
+              id,
+              is_table,
+              membership_user_id,
+              membership_user_name,
+            },
+          ) => {
+            if (!acc[name]) {
+              acc[name] = {
+                name,
+                total: 0,
+                items: [],
+                mop,
+              };
+            }
 
-  const [myResult, setMyResult] = React.useState<TPendingPaymentOpts>(result);
+            acc[name].items.push({
+              id,
+              name,
+              item,
+              quantity,
+              amount,
+              date,
+              mop,
+              remarks,
+              is_table,
+              membership_user_id,
+              membership_user_name,
+            });
+
+            if (!mop || mop?.length <= 0) {
+              acc[name].total = (Number(acc[name].total) || 0) + parseAmountValue(amount);
+            }
+
+            return acc;
+          },
+          {} as Record<string, TPendingPaymentOpts[number]>,
+        ),
+      )
+        .sort((a, b) => (a?.name || "")?.localeCompare(b.name))
+        .map((group) => ({
+          ...group,
+          items: group.items.sort((a, b) => {
+            return (a.item || "").localeCompare(b.item);
+          }),
+        })),
+    [regularPendingItems],
+  );
+
   const getTable = async (id: string) => {
     const data = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
 
     return data?.find((x) => x?.id === id);
   };
-  const [currentView, setCurrentView] = React.useState({});
+  const [currentView, setCurrentView] = React.useState<TTableOptsData | undefined>(undefined);
+  const [currentGroupView] = React.useState<TPendingPaymentOpts[number] | undefined>(undefined);
   const [isResetOpen, setIsResetOpen] = React.useState(false);
-  React.useEffect(() => {
-    setMyResult(result);
-  }, [JSON.stringify(result)]);
+
+  const handlePaymentSelect = async (entry: TOtherOrdersOptsData, type: string) => {
+    if (type) {
+      await recordPaidPendingPayments([{ ...entry, mop: type }]);
+    } else {
+      await removePaidPendingPaymentAudit(entry.id);
+    }
+
+    if (entry.is_plasada) {
+      await updatePlasadaPaymentMethod(entry.id, type);
+    }
+
+    await updateStorageItem<TOtherOrdersOpts>(
+      "pending_payment",
+      (pendingPayments) =>
+        pendingPayments.map((payment) => (payment.id === entry.id ? { ...payment, mop: type } : payment)),
+      [],
+    );
+
+    setTables((prevState) => prevState?.map((xx) => (xx?.id === entry?.id ? { ...xx, mop: type } : xx)));
+  };
+
+  const handleRemovePending = async (entry: TOtherOrdersOptsData) => {
+    await recordPaidPendingPayments([entry]);
+
+    if (entry.is_plasada) {
+      await updatePlasadaPaymentMethod(entry.id, entry.mop);
+    } else {
+      await settleMembershipForPaidTableIds([entry.id]);
+      const res = ((await storage.getItem("other_orders")) || []) as TOtherOrdersOpts;
+      if (Array.isArray(res)) {
+        await storage.setItem(
+          "other_orders",
+          res.map((y) => (y?.id === entry?.id ? { ...y, mop: entry?.mop } : y)),
+        );
+      }
+    }
+
+    const remainingPayments = await updateStorageItem<TOtherOrdersOpts>(
+      "pending_payment",
+      (pendingPayments) => pendingPayments.filter((payment) => payment.id !== entry.id),
+      [],
+    );
+    setTables(remainingPayments.filter(isNonEmptyPendingEntry));
+  };
 
   return (
     <Card className='pt-0'>
@@ -209,8 +295,8 @@ export default function NotPaidList() {
           >
             <div className=' pb-4'>
               <div className='text-base'>
-                Are you sure you want to clear <b>{currentView?.name}</b>? Remaining balance is{" "}
-                <b>{`PHP ${parseInt(currentView?.total || "0")}.00`}</b>
+                Are you sure you want to clear <b>{currentGroupView?.name}</b>? Remaining balance is{" "}
+                <b>{`PHP ${parseInt(String(currentGroupView?.total || "0"))}.00`}</b>
               </div>
               <br />
               <span className='text-gray-400'>
@@ -223,7 +309,7 @@ export default function NotPaidList() {
                 size='xl'
                 className={"cursor-pointer flex-1"}
                 onClick={async () => {
-                  const itemsToClear = currentView?.items || [];
+                  const itemsToClear = currentGroupView?.items || [];
                   await recordPaidPendingPayments(itemsToClear);
                   await settleMembershipForPaidTableIds(
                     itemsToClear.filter((entry) => Boolean(entry.mop)).map((entry) => entry.id),
@@ -241,23 +327,26 @@ export default function NotPaidList() {
                         !res?.[0]?.date &&
                         !res?.[0]?.remarks
                       ) {
-                        return (currentView?.items || [])?.map((x) => ({ ...x, name: currentView?.name }));
+                        return (currentGroupView?.items || [])?.map((x) => ({
+                          ...x,
+                          name: currentGroupView?.name || "",
+                        }));
                       }
 
-                      (currentView?.items || [])?.map((x) => {
+                      (currentGroupView?.items || [])?.map((x) => {
                         if (!res?.some((y) => x?.id === y?.id)) {
                           res = [
                             ...res,
                             {
                               ...x,
-                              name: currentView?.name,
+                              name: currentGroupView?.name || "",
                             },
                           ];
                         }
                       });
 
                       return res?.map((xxx) => {
-                        const exists = (currentView?.items || [])?.find((y) => y?.id === xxx?.id);
+                        const exists = (currentGroupView?.items || [])?.find((y) => y?.id === xxx?.id);
 
                         if (!isEmpty(exists)) {
                           return {
@@ -271,7 +360,7 @@ export default function NotPaidList() {
                     })(),
                   );
 
-                  const clearedIds = new Set((currentView?.items || []).map((item) => item.id));
+                  const clearedIds = new Set((currentGroupView?.items || []).map((item) => item.id));
                   const remainingPayments = await updateStorageItem<TOtherOrdersOpts>(
                     "pending_payment",
                     (pendingPayments) => pendingPayments.filter((payment) => !clearedIds.has(payment.id)),
@@ -299,7 +388,7 @@ export default function NotPaidList() {
         </div>
       )}
 
-      {isViewOpen && (
+      {isViewOpen && currentView && (
         <div
           className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-60'
           onClick={() => {
@@ -317,199 +406,209 @@ export default function NotPaidList() {
         </div>
       )}
 
-      <div className=' relative'>
+      <div className='relative pt-5 space-y-6'>
+        {plasadaPendingItems.length > 0 && (
+          <div className='px-5 flex flex-col'>
+            <div className='flex items-center pb-3'>
+              <div className='w-36 font-black p-0.5 px-3.5 text-amber-700'>PLASADA</div>
+              <div className='w-68 font-black p-0.5 px-3 text-gray-600'>VERSUS</div>
+              <div className='w-28 font-black p-0.5 px-3 text-gray-600'>PARADA</div>
+              <div className='w-28 font-black p-0.5 px-3 text-gray-600'>AMOUNT</div>
+              <div className='flex-1 min-w-32 font-black p-0.5 px-3 text-gray-600'>STATUS</div>
+              <div className='w-48 font-black p-0.5 px-3 text-gray-600'>DATE</div>
+              <div className='w-56 font-black p-0.5 px-3 text-gray-600'>MOP</div>
+            </div>
+
+            <div className='border rounded-sm w-full bg-amber-50/20'>
+              <div className='flex divide-x divide-amber-200 w-full'>
+                <div className='w-36 shrink-0 p-3 px-3.5 font-bold bg-amber-50 text-amber-800 flex items-start gap-1.5'>
+                  <FaPesoSign className='h-4 w-4 mt-0.5 shrink-0' />
+                  <span>Plasada</span>
+                </div>
+                <div className='flex-1 min-w-0'>
+                  <div className='divide-y divide-amber-200 border-b border-amber-200'>
+                    {plasadaPendingItems.map((x) => {
+                      const isPaid = Boolean(x?.mop && x.mop.length > 0);
+                      const paradaValue = x?.parada || x?.quantity || "";
+
+                      return (
+                        <div className='flex items-center divide-x divide-amber-200' key={x.id}>
+                          <div className='w-68 p-2 px-3 capitalize font-medium'>{x?.remarks || "--"}</div>
+                          <div className='w-28 p-2 px-3'>{paradaValue || "--"}</div>
+                          <div className='w-28 p-2 px-3 font-semibold text-amber-700'>
+                            {x?.amount || "--"}
+                          </div>
+                          <div className='flex-1 min-w-32 p-2 px-3'>
+                            {isPaid ? (
+                              <span className='font-semibold uppercase text-emerald-600'>{x.mop}</span>
+                            ) : (
+                              <span className='font-semibold text-orange-600'>Unpaid</span>
+                            )}
+                          </div>
+                          <div className='w-48 p-2 px-3 text-gray-500'>
+                            {dayjs(x?.date).isValid() ? dayjs(x?.date).format("MMM DD, YYYY hh:mm A") : "--"}
+                          </div>
+                          <div className='w-56 p-1.5 flex items-center gap-2'>
+                            <Payment
+                              className=''
+                              portal
+                              mop={x?.mop}
+                              onPayClick={(type) => handlePaymentSelect(x, type)}
+                            />
+                            {isPaid && (
+                              <Button
+                                variant={"destructive"}
+                                size={"sm"}
+                                className={"cursor-pointer"}
+                                onClick={() => handleRemovePending(x)}
+                              >
+                                <FaTrash className='h-4 w-4' />
+                                <div>Remove</div>
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className='flex items-center gap-2 p-1.5 bg-amber-50/40'>
+                    <div className='flex gap-2 font-bold flex-1'>
+                      <div className='w-28 p-0.5 px-1.5'>Total</div>
+                      <div className='p-0.5 px-3.5 text-amber-800'>{formatPhpAmount(plasadaUnpaidTotal)}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <br />
+        <hr />
+        <br />
+
         {myResult?.length > 0 && (
           <>
             <div className='px-5 flex flex-col'>
-              <div className='flex items-center gap-2 pb-5'>
-                <div className='w-32 font-black p-0.5 px-3 text-gray-600'>NAME</div>
-                <div className='w-68 font-black p-0.5 px-5 text-gray-600'>ITEM</div>
-                <div className='w-20 font-black p-0.5 px-4 text-gray-600'>QTY</div>
-                <div className='w-28 font-black p-0.5 px-7 text-gray-600'>AMOUNT</div>
-                <div className='w-80 font-black p-0.5 px-5 text-gray-600'>REMARKS</div>
-                <div className='w-48 font-black p-0.5 px-5 text-gray-600'>DATE</div>
-                <div className='w-24 font-black p-0.5 px-5 text-gray-600'>MOP</div>
+              <div className='flex items-center pb-5 w-full'>
+                <div className='w-36 font-black p-0.5 px-3.5 text-gray-600'>NAME</div>
+                <div className='w-68 font-black p-0.5 px-3 text-gray-600'>ITEM</div>
+                <div className='w-20 font-black p-0.5 px-3 text-gray-600'>QTY</div>
+                <div className='w-28 font-black p-0.5 px-3 text-gray-600'>AMOUNT</div>
+                <div className='flex-1 min-w-40 font-black p-0.5 px-3 text-gray-600'>REMARKS</div>
+                <div className='w-48 font-black p-0.5 px-3 text-gray-600'>DATE</div>
+                <div className='w-56 font-black p-0.5 px-3 text-gray-600'>MOP</div>
               </div>
 
-              {myResult?.length > 0 ? (
-                <div className='space-y-6 divide-y flex flex-col '>
-                  {myResult?.map((item, key) => {
-                    return (
-                      <div className='border rounded-sm self-start drop-shadow-accent' key={key}>
-                        <div className='flex divide-x '>
-                          <div className='w-36 p-3 px-3.5 font-bold'>{item?.name}</div>
-                          <div className=''>
-                            <div className='divide-x divide-y border-b '>
-                              {item?.items
-                                ?.sort((a, b) => (a?.date || "")?.localeCompare(b.date))
-                                ?.map((x, key) => (
-                                  <div className='flex items-center divide-x ' key={key}>
-                                    <div className='w-68 p-2 px-3'>
-                                      {(() => {
-                                        const exists = !isEmpty(
-                                          inventoryOpts?.find((xx) => xx?.value === x?.item),
-                                        );
+              <div className='border divide-y flex flex-col w-full'>
+                {myResult?.map((item, key) => {
+                  return (
+                    <div className='w-full drop-shadow-accent' key={key}>
+                      <div className='flex divide-x w-full'>
+                        <div className='w-36 shrink-0 p-3 px-3.5 text-lg font-bold break-all'>
+                          {item?.name}
+                        </div>
+                        <div className='flex-1 min-w-0'>
+                          <div className='divide-x divide-y border-b '>
+                            {item?.items
+                              ?.sort((a, b) => (a?.date || "")?.localeCompare(b.date))
+                              ?.map((x, key) => (
+                                <div className='flex items-center divide-x ' key={key}>
+                                  <div className='w-68 p-2 px-3'>
+                                    {(() => {
+                                      const exists = !isEmpty(
+                                        inventoryOpts?.find((xx) => xx?.value === x?.item),
+                                      );
 
-                                        if (x?.item && exists) {
-                                          return inventoryOpts?.find((xx) => xx?.value === x?.item)?.label;
-                                        } else if (x?.item) {
-                                          return x?.item;
-                                        }
+                                      if (x?.item && exists) {
+                                        return inventoryOpts?.find((xx) => xx?.value === x?.item)?.label;
+                                      } else if (x?.item) {
+                                        return x?.item;
+                                      }
 
-                                        return "--";
-                                      })()}
-                                    </div>
-                                    <div className='w-20 p-2 px-3'>{x?.quantity || "--"}</div>
-                                    <div className='w-28 p-2 px-3'>{x?.amount}</div>
-                                    <div className='w-80 p-2 px-3'>
-                                      {formatPendingRemarksWithMemberName(
-                                        x?.remarks,
-                                        x?.membership_user_name ||
-                                          allTablesList.find((table) => table?.id === x?.id)
-                                            ?.membership_user_name,
-                                      ) || "--"}
-                                    </div>
-                                    <div className='w-48 p-2 px-3 text-gray-500'>
-                                      {dayjs(x?.date).isValid()
-                                        ? dayjs(x?.date)?.format("MMM DD, YYYY hh:mm A")
-                                        : "--"}
-                                    </div>
-                                    <div
-                                      className={clsx("p-1.5 flex items-center gap-2", {
-                                        " w-56": (item?.name || "")?.toLowerCase()?.includes("table"),
-                                      })}
-                                    >
-                                      <Payment
-                                        // withBorder={x?.mop === "cash" ? true : false}
-                                        mop={x?.mop}
-                                        onPayClick={async (type) => {
-                                          await recordPaidPendingPayments([{ ...x, mop: type }]);
-                                          await updateStorageItem<TOtherOrdersOpts>(
-                                            "pending_payment",
-                                            (pendingPayments) =>
-                                              pendingPayments.map((payment) =>
-                                                payment.id === x.id ? { ...payment, mop: type } : payment,
-                                              ),
-                                            [],
-                                          );
-
-                                          // @ts-expect-error
-                                          setTables((prevState) =>
-                                            prevState?.map((xx) => {
-                                              if (xx?.id === x?.id) {
-                                                return {
-                                                  ...xx,
-                                                  mop: type,
-                                                };
-                                              }
-
-                                              return xx;
-                                            }),
-                                          );
-                                        }}
-                                      />
-
-                                      {(item?.name || "")?.toLowerCase()?.includes("table") && (
-                                        <Button
-                                          size={"xl"}
-                                          className='cursor-pointer'
-                                          onClick={async () => {
-                                            const res = await getTable(x?.id);
-                                            setCurrentView(res);
-                                            setIsViewOpen(!isViewOpen);
-                                          }}
-                                        >
-                                          View details
-                                        </Button>
-                                      )}
-
-                                      {x?.mop && x?.mop?.length > 0 && (
-                                        <Button
-                                          variant={"destructive"}
-                                          size={"sm"}
-                                          className={"cursor-pointer"}
-                                          onClick={async () => {
-                                            await recordPaidPendingPayments([x]);
-                                            await settleMembershipForPaidTableIds([x.id]);
-                                            const res = (await storage.getItem(
-                                              "other_orders",
-                                            )) as TOtherOrdersOpts;
-                                            await storage.setItem(
-                                              "other_orders",
-                                              res?.map((y) => {
-                                                if (y?.id === x?.id) {
-                                                  return {
-                                                    ...y,
-                                                    mop: x?.mop,
-                                                  };
-                                                }
-
-                                                return y;
-                                              }),
-                                            );
-
-                                            const remainingPayments =
-                                              await updateStorageItem<TOtherOrdersOpts>(
-                                                "pending_payment",
-                                                (pendingPayments) =>
-                                                  pendingPayments.filter((payment) => payment.id !== x.id),
-                                                [],
-                                              );
-                                            setTables(remainingPayments);
-                                          }}
-                                        >
-                                          <FaTrash className='h-4 w-4' />
-                                          <div>Remove</div>
-                                        </Button>
-                                      )}
-                                    </div>
+                                      return "--";
+                                    })()}
                                   </div>
-                                ))}
-                            </div>
+                                  <div className='w-20 p-2 px-3'>{x?.quantity || "--"}</div>
+                                  <div className='w-28 p-2 px-3'>{x?.amount}</div>
+                                  <div className='flex-1 min-w-40 p-2 px-3'>
+                                    {formatPendingRemarksWithMemberName(
+                                      x?.remarks,
+                                      x?.membership_user_name ||
+                                        allTablesList.find((table) => table?.id === x?.id)
+                                          ?.membership_user_name,
+                                    ) || "--"}
+                                  </div>
+                                  <div className='w-48 p-2 px-3 text-gray-500'>
+                                    {dayjs(x?.date).isValid()
+                                      ? dayjs(x?.date)?.format("MMM DD, YYYY hh:mm A")
+                                      : "--"}
+                                  </div>
+                                  <div className='w-56 p-1.5 flex items-center gap-2'>
+                                    <Payment
+                                      className=''
+                                      mop={x?.mop}
+                                      onPayClick={(type) => handlePaymentSelect(x, type)}
+                                    />
 
-                            <div className='flex items-center gap-2  p-1.5'>
-                              <div className='flex gap-2 font-bold  flex-1'>
-                                <div className='w-28 p-0.5 px-1.5'>Total</div>
-                                <div className='p-0.5 px-3.5'>PHP {item?.total}.00</div>
-                              </div>
+                                    {(item?.name || "")?.toLowerCase()?.includes("table") && (
+                                      <Button
+                                        size={"xl"}
+                                        className='cursor-pointer'
+                                        onClick={async () => {
+                                          const res = await getTable(x?.id);
+                                          setCurrentView(res);
+                                          setIsViewOpen(!isViewOpen);
+                                        }}
+                                      >
+                                        View details
+                                      </Button>
+                                    )}
 
-                              {/* {item?.items?.every((xx) => xx?.mop && xx?.mop?.length > 0) && (
-                                <div className='pr-2'>
-                                  <Button
-                                    variant={"destructive"}
-                                    size={"sm"}
-                                    className={"cursor-pointer"}
-                                    onClick={() => {
-                                      setIsOpen(!isOpen);
-                                      setCurrentView(item);
-                                    }}
-                                  >
-                                    <FaTrash className='h-4 w-4' />
-                                    <div>Remove</div>
-                                  </Button>
+                                    {x?.mop && x?.mop?.length > 0 && (
+                                      <Button
+                                        variant={"destructive"}
+                                        size={"sm"}
+                                        className={"cursor-pointer"}
+                                        onClick={() => handleRemovePending(x)}
+                                      >
+                                        <FaTrash className='h-4 w-4' />
+                                        <div>Remove</div>
+                                      </Button>
+                                    )}
+                                  </div>
                                 </div>
-                              )} */}
+                              ))}
+                          </div>
+
+                          <div className='flex items-center gap-2  p-1.5'>
+                            <div className='flex gap-2 text-xl font-bold  flex-1 text-red-600'>
+                              <div className='w-28 p-0.5 px-1.5'>Total</div>
+                              <div className='p-0.5 px-3.5'>{formatPhpAmount(Number(item?.total) || 0)}</div>
                             </div>
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <>No Data found...</>
-              )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </>
         )}
+
+        {myResult?.length === 0 && plasadaPendingItems.length === 0 && (
+          <div className='px-5 py-6 text-center text-gray-400'>No Data found...</div>
+        )}
       </div>
 
-      {myResult?.length > 0 && (
+      {(myResult?.length > 0 || plasadaPendingItems.length > 0) && (
         <div className='p-5 pt-2 pb-0'>
           <div className='flex flex-col gap-0.5 font-semibold'>
             <div className='w-40'>Total Amount</div>
             <div className='text-green-500 text-2xl font-bold'>
-              {totalAmount > 0 ? `PHP ${`${totalAmount}`}.00` : "--"}
+              {totalAmount > 0 ? formatPhpAmount(totalAmount) : "--"}
             </div>
           </div>
         </div>

@@ -270,10 +270,17 @@ export default function DailyReport({ data }: { data: any }) {
 
           <TableBody>
             {pendingPayment.map((row: any) => (
-              <TableRow key={row.id}>
-                <TableCell>{row.name}</TableCell>
+              <TableRow key={row.id} className={row.is_plasada ? "bg-amber-50/70" : undefined}>
+                <TableCell className={row.is_plasada ? "font-bold text-amber-800" : undefined}>
+                  {row.is_plasada ? "Plasada (Pending)" : row.name}
+                </TableCell>
                 <TableCell>₱{row.amount}</TableCell>
-                <TableCell>{row.remarks || "-"}</TableCell>
+                <TableCell>
+                  {row.is_plasada
+                    ? [row.remarks, row.parada ? `Parada: ${row.parada}` : ""].filter(Boolean).join(" • ") ||
+                      "-"
+                    : row.remarks || "-"}
+                </TableCell>
                 <TableCell>{row.date}</TableCell>
               </TableRow>
             ))}

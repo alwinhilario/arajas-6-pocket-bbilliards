@@ -21,6 +21,16 @@ interface IProviderProps {
   children: React.ReactNode;
 }
 
+export const getSessionDateRange = (now = dayjs()) => {
+  const today8AM = now.hour(8).minute(0).second(0).millisecond(0);
+  const isPastOrEqual8AM = now.isSameOrAfter(today8AM, "second");
+
+  return {
+    date_from: isPastOrEqual8AM ? today8AM : today8AM.subtract(1, "day"),
+    date_to: isPastOrEqual8AM ? today8AM.add(1, "day") : today8AM,
+  };
+};
+
 const STATE = {
   date: {
     date_from: dayjs().set("hour", 8).set("minute", 0).set("second", 0),
@@ -31,33 +41,37 @@ export const SESSION_CONTEXT = React.createContext<IContextProps>(STATE);
 
 export const SessionProvider = ({ children }: IProviderProps) => {
   const [value, setValue] = React.useState<TState>(STATE);
+  const [sessionRange, setSessionRange] = React.useState(() => getSessionDateRange());
+
+  React.useEffect(() => {
+    const syncSessionWindow = () => {
+      const nextRange = getSessionDateRange();
+      setSessionRange((prevRange) =>
+        prevRange.date_from.isSame(nextRange.date_from, "second") &&
+        prevRange.date_to.isSame(nextRange.date_to, "second")
+          ? prevRange
+          : nextRange,
+      );
+    };
+
+    syncSessionWindow();
+    const interval = window.setInterval(syncSessionWindow, 30_000);
+    window.addEventListener("focus", syncSessionWindow);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", syncSessionWindow);
+    };
+  }, []);
 
   const $v = React.useMemo(() => {
-    const isPastOrEqual8AM = dayjs().isSameOrAfter(
-      dayjs().hour(8).minute(0).second(0).millisecond(0),
-      "second",
-    );
-
     return {
       ...value,
       date: {
-        date_from: (() => {
-          if (isPastOrEqual8AM) {
-            return dayjs().set("hour", 8).set("minute", 0).set("second", 0);
-          }
-
-          return dayjs().subtract(1, "day").set("hour", 8).set("minute", 0).set("second", 0);
-        })(),
-        date_to: (() => {
-          if (isPastOrEqual8AM) {
-            return dayjs().add(1, "day").set("hour", 8).set("minute", 0).set("second", 0);
-          }
-
-          return dayjs().set("hour", 8).set("minute", 0).set("second", 0);
-        })(),
+        date_from: sessionRange.date_from,
+        date_to: sessionRange.date_to,
       },
     };
-  }, [value]);
+  }, [value, sessionRange]);
 
   return (
     <SESSION_CONTEXT.Provider

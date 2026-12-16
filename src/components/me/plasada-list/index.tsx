@@ -1,6 +1,11 @@
 import React from "react";
 import { Card } from "@/components/ui/card";
-import storage from "@/lib/localforage";
+import storage, { onStorageChange } from "@/lib/localforage";
+import {
+  removePlasadaFromPending,
+  syncPlasadaItemChange,
+  syncUnpaidPlasadaToPending,
+} from "@/lib/plasada-pending";
 import { TOutList } from "../tables/types";
 import { PLASADA_LIST } from "@/app/constants";
 import { Input } from "@/components/ui/input";
@@ -23,15 +28,25 @@ const computePlasadaAmount = (paradaValue: string) => {
 export default function PlasadaList() {
   const [otherOrders, setOtherOrders] = React.useState<TOutList>([]);
   const { value } = React.useContext(SESSION_CONTEXT);
+  const hasLoadedRef = React.useRef(false);
+  const lastSavedRef = React.useRef("");
 
   React.useEffect(() => {
     const load = async () => {
+      await syncUnpaidPlasadaToPending();
       const item = ((await storage.getItem("plasada_list")) || PLASADA_LIST) as TOutList;
-
-      setOtherOrders(item);
+      const serialized = JSON.stringify(item);
+      hasLoadedRef.current = true;
+      if (serialized !== lastSavedRef.current) {
+        lastSavedRef.current = serialized;
+        setOtherOrders(item);
+      }
     };
 
     load();
+    return onStorageChange("plasada_list", () => {
+      load();
+    });
   }, []);
 
   const filtered = filterObject({
@@ -44,7 +59,12 @@ export default function PlasadaList() {
   const totalAmount = filtered?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
 
   React.useEffect(() => {
+    if (!hasLoadedRef.current) return;
     if (!Array.isArray(otherOrders) || (otherOrders || [])?.length <= 0) return;
+
+    const serialized = JSON.stringify(otherOrders);
+    if (serialized === lastSavedRef.current) return;
+    lastSavedRef.current = serialized;
 
     const update = async () => {
       (await storage.setItem("plasada_list", otherOrders)) as TOutList;
@@ -193,8 +213,10 @@ export default function PlasadaList() {
                     size={"xl"}
                     className={"cursor-pointer flex-1"}
                     onClick={async () => {
+                      const newEntry = { ...state };
+                      await syncPlasadaItemChange(newEntry);
                       setIsOpen(!isOpen);
-                      setOtherOrders((prevState) => [...prevState, state]);
+                      setOtherOrders((prevState) => [...prevState, newEntry]);
                       setState({
                         remarks: "",
                         label: "",
@@ -278,12 +300,14 @@ export default function PlasadaList() {
                       className='w-60 capitalize'
                       value={item?.remarks}
                       onChange={(v) => {
+                        const nextRemarks = v.target.value;
+                        void syncPlasadaItemChange({ ...item, remarks: nextRemarks });
                         setOtherOrders((prevState) =>
-                          prevState?.map((x, y) => {
+                          prevState?.map((x) => {
                             if (item?.id === x?.id) {
                               return {
                                 ...x,
-                                remarks: v.target.value,
+                                remarks: nextRemarks,
                               };
                             }
 
@@ -299,13 +323,15 @@ export default function PlasadaList() {
                       value={item?.label}
                       onChange={(v) => {
                         const nextParada = v.target.value;
+                        const nextAmount = computePlasadaAmount(nextParada);
+                        void syncPlasadaItemChange({ ...item, label: nextParada, amount: nextAmount });
                         setOtherOrders((prevState) =>
-                          prevState?.map((x, y) => {
+                          prevState?.map((x) => {
                             if (item?.id === x?.id) {
                               return {
                                 ...x,
                                 label: nextParada,
-                                amount: computePlasadaAmount(nextParada),
+                                amount: nextAmount,
                               };
                             }
 
@@ -320,12 +346,14 @@ export default function PlasadaList() {
                       value={item?.amount}
                       type='number'
                       onChange={(v) => {
+                        const nextAmount = v.target.value;
+                        void syncPlasadaItemChange({ ...item, amount: nextAmount });
                         setOtherOrders((prevState) =>
-                          prevState?.map((x, y) => {
+                          prevState?.map((x) => {
                             if (item?.id === x?.id) {
                               return {
                                 ...x,
-                                amount: v.target.value,
+                                amount: nextAmount,
                               };
                             }
 
@@ -340,7 +368,8 @@ export default function PlasadaList() {
                     <Payment
                       className=''
                       mop={item?.mop || ""}
-                      onPayClick={(type) => {
+                      onPayClick={async (type) => {
+                        await syncPlasadaItemChange({ ...item, mop: type });
                         setOtherOrders((prevState) =>
                           prevState?.map((x) => {
                             if (item?.id === x?.id) {
@@ -361,12 +390,15 @@ export default function PlasadaList() {
                       variant='destructive'
                       className='w-20 font-bold cursor-pointer'
                       onClick={async () => {
-                        const res = (await storage.getItem("plasada_list")) || [];
+                        if (item?.id) {
+                          await removePlasadaFromPending(item.id);
+                        }
+                        const res = ((await storage.getItem("plasada_list")) || []) as TOutList;
                         await storage.setItem(
                           "plasada_list",
-                          res?.filter((x, y) => item?.id !== x?.id),
+                          res?.filter((x) => item?.id !== x?.id),
                         );
-                        setOtherOrders((prevState) => prevState?.filter((x, y) => item?.id !== x?.id));
+                        setOtherOrders((prevState) => prevState?.filter((x) => item?.id !== x?.id));
                       }}
                     >
                       <span>Remove</span>

@@ -21,3 +21,13 @@ export const recordPaidPendingPayments = async (payments: TOtherOrdersOpts) => {
     [],
   );
 };
+
+export const removePaidPendingPaymentAudit = async (paymentId: string) => {
+  if (!paymentId) return;
+
+  await updateStorageItem<TPaidPendingPaymentList>(
+    PAID_PENDING_PAYMENT_STORAGE_KEY,
+    (current) => current.filter((payment) => payment.id !== paymentId),
+    [],
+  );
+};

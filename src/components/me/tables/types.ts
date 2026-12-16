@@ -56,6 +56,8 @@ export type TOtherOrdersOptsData = {
   date: string;
   remarks: string;
   is_table?: boolean;
+  is_plasada?: boolean;
+  parada?: string;
   membership_user_id?: string;
   membership_user_name?: string;
 };

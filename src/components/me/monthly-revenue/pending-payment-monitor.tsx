@@ -2,7 +2,8 @@
 
 import React from "react";
 import dayjs from "dayjs";
-import storage from "@/lib/localforage";
+import storage, { onStorageChange } from "@/lib/localforage";
+import { syncUnpaidPlasadaToPending } from "@/lib/plasada-pending";
 import { getTotalAmount } from "@/lib/utils";
 import { TOtherOrdersOpts } from "../tables/types";
 
@@ -17,6 +18,17 @@ export type PendingPaymentSnapshot = {
 
 export default function PendingPaymentMonitor() {
   React.useEffect(() => {
+    const syncPlasada = () => {
+      void syncUnpaidPlasadaToPending().catch((error: unknown) => {
+        console.error("Unable to sync unpaid plasada to pending payments.", error);
+      });
+    };
+
+    syncPlasada();
+    return onStorageChange("plasada_list", syncPlasada);
+  }, []);
+
+  React.useEffect(() => {
     let isChecking = false;
 
     const recordSnapshotIfDue = async () => {
@@ -24,6 +36,7 @@ export default function PendingPaymentMonitor() {
       isChecking = true;
 
       try {
+        await syncUnpaidPlasadaToPending();
         const [storedSnapshots, storedPayments] = await Promise.all([
           storage.getItem<PendingPaymentSnapshot[]>(PENDING_PAYMENT_CHECK_STORAGE_KEY),
           storage.getItem<TOtherOrdersOpts>("pending_payment"),

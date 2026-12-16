@@ -66,7 +66,12 @@ const sumAmounts = (items: Array<{ amount?: string | number }>) =>
   items.reduce((total, item) => total + getAmount(item.amount), 0);
 const getMonthTotals = (month: MonthBreakdown) => {
   const totalTableRates = sumAmounts(month.filteredTableHistory);
-  const totalPlasada = sumAmounts(month.filteredPlasada);
+  const paidPendingPaymentIds = new Set(month.paidPendingPaymentIds);
+  const paidPendingPlasada = month.filteredPaidPendingPayments.filter((payment) => payment.is_plasada);
+  const paidPendingNonPlasada = month.filteredPaidPendingPayments.filter((payment) => !payment.is_plasada);
+  const totalPlasada =
+    sumAmounts(month.filteredPlasada.filter((record) => !paidPendingPaymentIds.has(record.id || ""))) +
+    sumAmounts(paidPendingPlasada);
   const totalBale = sumAmounts(month.filteredBale);
   const paidUtang = month.filteredUtang.filter((entry) => Boolean(entry.paidAt));
   const unpaidUtang = month.filteredUtang.filter((entry) => !entry.paidAt);
@@ -76,10 +81,9 @@ const getMonthTotals = (month: MonthBreakdown) => {
   const totalUtangPayments = sumAmounts(
     month.filteredUtangPayments.map((entry) => ({ amount: entry.paidAmount ?? entry.amount })),
   );
-  const paidPendingPaymentIds = new Set(month.paidPendingPaymentIds);
   const totalOrders =
     sumAmounts(month.filteredOrders.filter((order) => !paidPendingPaymentIds.has(order.id))) +
-    sumAmounts(month.filteredPaidPendingPayments);
+    sumAmounts(paidPendingNonPlasada);
   const totalPendingPayments = sumAmounts(month.filteredPendingPayments);
   const totalExpenses = sumAmounts(month.filteredExpenses);
   const totalLockerIncome = sumAmounts(month.filteredLockerPayments);
@@ -192,7 +196,9 @@ export default function MonthlyRevenue() {
           propertyName: "date",
         });
         const filteredPlasada = filterObject({
-          object: plasada,
+          object: plasada.filter(
+            (record) => typeof record?.mop !== "string" || record.mop.trim().length > 0,
+          ),
           filter_from: from.toDate(),
           filter_to: to.toDate(),
           propertyName: "date",
@@ -278,16 +284,21 @@ export default function MonthlyRevenue() {
         date: payment.paidAt,
         timestamp: getPreciseTimestamp(payment.paidAt, payment.id),
         type: `Pending payment - ${payment.name || "Unknown"}` as const,
-        description: payment.item || payment.remarks || payment.name || "Paid pending payment",
+        description: payment.is_plasada
+          ? [payment.remarks, payment.parada ? `Parada: ${payment.parada}` : ""].filter(Boolean).join(" - ") ||
+            "Paid pending plasada"
+          : payment.item || payment.remarks || payment.name || "Paid pending payment",
         amount: getAmount(payment.amount),
       })),
-      ...selectedMonth.filteredPlasada.map((record) => ({
-        date: record.date,
-        timestamp: getPreciseTimestamp(record.date, record.id),
-        type: "Plasada" as const,
-        description: record.label || "Plasada",
-        amount: getAmount(record.amount),
-      })),
+      ...selectedMonth.filteredPlasada
+        .filter((record) => !selectedMonth.paidPendingPaymentIds.includes(record.id || ""))
+        .map((record) => ({
+          date: record.date,
+          timestamp: getPreciseTimestamp(record.date, record.id),
+          type: "Plasada" as const,
+          description: record.label || "Plasada",
+          amount: getAmount(record.amount),
+        })),
     ]
       .filter((event) => Number.isFinite(event.timestamp))
       .sort((first, second) => first.timestamp - second.timestamp);
