@@ -1,6 +1,7 @@
 import React from "react";
 import { Card } from "@/components/ui/card";
-import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
+import storage, { onStorageChange } from "@/lib/localforage";
+import { syncOrderItemChange, syncUnpaidOrdersToPending } from "@/lib/order-pending";
 import { TInventoryList, TOptions, TOtherOrdersOpts, TOtherOrdersOptsData } from "../tables/types";
 
 import OtherOrder, { capitalizeFirstLetter } from "./other-order";
@@ -23,14 +24,22 @@ export default function OtherOrders() {
   const [inventoryOpts, setInventoryOpts] = React.useState<TInventoryList>([]);
   const { value } = React.useContext(SESSION_CONTEXT);
   const [isOpen, setIsOpen] = React.useState(false);
+  const hasLoadedRef = React.useRef(false);
+  const lastSavedRef = React.useRef("");
 
   React.useEffect(() => {
     const load = async () => {
+      await syncUnpaidOrdersToPending();
       const data = ((await storage.getItem("other_orders")) || []) as TOtherOrdersOpts;
       const data1 = ((await storage.getItem("name_list")) || NAME_OPTS) as TOptions;
       const data2 = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
 
-      setOtherOrders(data);
+      const serialized = JSON.stringify(data);
+      hasLoadedRef.current = true;
+      if (serialized !== lastSavedRef.current) {
+        lastSavedRef.current = serialized;
+        setOtherOrders(data);
+      }
       setNameOpts(data1);
       setInventoryOpts(data2);
     };
@@ -51,7 +60,12 @@ export default function OtherOrders() {
   const totalAmount = filtered?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
 
   React.useEffect(() => {
+    if (!hasLoadedRef.current) return;
     if (!Array.isArray(otherOrders) || (otherOrders || [])?.length <= 0) return;
+
+    const serialized = JSON.stringify(otherOrders);
+    if (serialized === lastSavedRef.current) return;
+    lastSavedRef.current = serialized;
 
     const update = async () => {
       (await storage.setItem("other_orders", otherOrders)) as TOtherOrdersOpts;
@@ -282,19 +296,16 @@ export default function OtherOrders() {
                     size={"xl"}
                     className={"cursor-pointer flex-1"}
                     onClick={async () => {
-                      if (!state?.mop) {
-                        await updateStorageItem<TOtherOrdersOpts>(
-                          "pending_payment",
-                          (pendingPayments) => [
-                            ...pendingPayments.filter((payment) => payment.id !== state.id),
-                            state,
-                          ],
-                          [],
-                        );
-                      }
+                      const newOrder: TOtherOrdersOptsData = {
+                        ...state,
+                        id: state.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSS"),
+                        date: state.date || dayjs().format("YYYY/MM/DD hh:mm A"),
+                      };
+
+                      await syncOrderItemChange(newOrder, inventoryOpts);
 
                       setIsOpen(!isOpen);
-                      setOtherOrders((prevState) => [...prevState, state]);
+                      setOtherOrders((prevState) => [...prevState, newOrder]);
                       setState({
                         id: "",
                         name: "",

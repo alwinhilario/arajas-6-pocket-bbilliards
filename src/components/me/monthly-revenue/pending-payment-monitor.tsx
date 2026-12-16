@@ -3,6 +3,7 @@
 import React from "react";
 import dayjs from "dayjs";
 import storage, { onStorageChange } from "@/lib/localforage";
+import { syncUnpaidOrdersToPending } from "@/lib/order-pending";
 import { syncUnpaidPlasadaToPending } from "@/lib/plasada-pending";
 import { getTotalAmount } from "@/lib/utils";
 import { TOtherOrdersOpts } from "../tables/types";
@@ -18,14 +19,14 @@ export type PendingPaymentSnapshot = {
 
 export default function PendingPaymentMonitor() {
   React.useEffect(() => {
-    const syncPlasada = () => {
-      void syncUnpaidPlasadaToPending().catch((error: unknown) => {
-        console.error("Unable to sync unpaid plasada to pending payments.", error);
+    const syncPendingSources = () => {
+      void Promise.all([syncUnpaidPlasadaToPending(), syncUnpaidOrdersToPending()]).catch((error: unknown) => {
+        console.error("Unable to sync unpaid entries to pending payments.", error);
       });
     };
 
-    syncPlasada();
-    return onStorageChange("plasada_list", syncPlasada);
+    syncPendingSources();
+    return onStorageChange(["plasada_list", "other_orders"], syncPendingSources);
   }, []);
 
   React.useEffect(() => {
@@ -36,7 +37,7 @@ export default function PendingPaymentMonitor() {
       isChecking = true;
 
       try {
-        await syncUnpaidPlasadaToPending();
+        await Promise.all([syncUnpaidPlasadaToPending(), syncUnpaidOrdersToPending()]);
         const [storedSnapshots, storedPayments] = await Promise.all([
           storage.getItem<PendingPaymentSnapshot[]>(PENDING_PAYMENT_CHECK_STORAGE_KEY),
           storage.getItem<TOtherOrdersOpts>("pending_payment"),
@@ -58,7 +59,9 @@ export default function PendingPaymentMonitor() {
         }
 
         const payments = (storedPayments || []).filter(
-          (payment) => Number.parseInt(payment.amount || "0", 10) > 0,
+          (payment) =>
+            (!payment.mop || payment.mop.trim().length === 0) &&
+            Number.parseInt(payment.amount || "0", 10) > 0,
         );
         const snapshot: PendingPaymentSnapshot = {
           date: now.format("YYYY/MM/DD HH:mm:ss.SSS"),

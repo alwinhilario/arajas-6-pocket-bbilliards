@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import Table from "../tables/table";
 import { isEmpty } from "lodash";
 import { recordPaidPendingPayments, removePaidPendingPaymentAudit } from "@/lib/pending-payment-audit";
+import { syncUnpaidOrdersToPending } from "@/lib/order-pending";
 import { syncUnpaidPlasadaToPending, updatePlasadaPaymentMethod } from "@/lib/plasada-pending";
 import {
   formatPendingRemarksWithMemberName,
@@ -51,7 +52,7 @@ export default function NotPaidList() {
 
   React.useEffect(() => {
     const load = async () => {
-      await syncUnpaidPlasadaToPending();
+      await Promise.all([syncUnpaidPlasadaToPending(), syncUnpaidOrdersToPending()]);
       const data = ((await storage.getItem("pending_payment")) || []) as TOtherOrdersOpts;
       const data1 = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
       const allTables = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
@@ -71,7 +72,10 @@ export default function NotPaidList() {
     };
   }, []);
 
-  const totalAmount = tables?.reduce((acc, item) => acc + parseAmountValue(item?.amount), 0);
+  const totalAmount = tables?.reduce(
+    (acc, item) => (!item?.mop || item.mop.length <= 0 ? acc + parseAmountValue(item?.amount) : acc),
+    0,
+  );
 
   const plasadaPendingItems = React.useMemo(
     () =>
@@ -163,6 +167,48 @@ export default function NotPaidList() {
   const [currentGroupView] = React.useState<TPendingPaymentOpts[number] | undefined>(undefined);
   const [isResetOpen, setIsResetOpen] = React.useState(false);
 
+  const syncSourcePaymentMethod = async (entry: TOtherOrdersOptsData, mop: string) => {
+    if (entry.is_plasada) {
+      await updatePlasadaPaymentMethod(entry.id, mop);
+      return;
+    }
+
+    if (entry.is_table) {
+      await updateStorageItem<TTableOpts>(
+        "all_tables_list",
+        (current) =>
+          (Array.isArray(current) ? current : []).map((table) => {
+            if (table?.id !== entry.id) return table;
+            const existingMop = Array.isArray(table.mop)
+              ? table.mop.filter(
+                  (m) =>
+                    m &&
+                    m.remarks !== "Pending payment" &&
+                    (Boolean(m.label) || Boolean(m.amount)),
+                )
+              : [];
+            const nextMop = mop
+              ? [...existingMop, { label: mop, amount: String(entry.amount || ""), remarks: "Pending payment" }]
+              : existingMop.length > 0
+                ? existingMop
+                : [{ label: "", amount: "", remarks: "" }];
+            return { ...table, mop: nextMop as TTableOpts[number]["mop"] };
+          }),
+        [],
+      );
+      return;
+    }
+
+    await updateStorageItem<TOtherOrdersOpts>(
+      "other_orders",
+      (current) =>
+        (Array.isArray(current) ? current : []).map((order) =>
+          order?.id === entry.id ? { ...order, mop } : order,
+        ),
+      [],
+    );
+  };
+
   const handlePaymentSelect = async (entry: TOtherOrdersOptsData, type: string) => {
     if (type) {
       await recordPaidPendingPayments([{ ...entry, mop: type }]);
@@ -170,9 +216,7 @@ export default function NotPaidList() {
       await removePaidPendingPaymentAudit(entry.id);
     }
 
-    if (entry.is_plasada) {
-      await updatePlasadaPaymentMethod(entry.id, type);
-    }
+    await syncSourcePaymentMethod(entry, type);
 
     await updateStorageItem<TOtherOrdersOpts>(
       "pending_payment",
@@ -187,18 +231,10 @@ export default function NotPaidList() {
   const handleRemovePending = async (entry: TOtherOrdersOptsData) => {
     await recordPaidPendingPayments([entry]);
 
-    if (entry.is_plasada) {
-      await updatePlasadaPaymentMethod(entry.id, entry.mop);
-    } else {
+    if (!entry.is_plasada) {
       await settleMembershipForPaidTableIds([entry.id]);
-      const res = ((await storage.getItem("other_orders")) || []) as TOtherOrdersOpts;
-      if (Array.isArray(res)) {
-        await storage.setItem(
-          "other_orders",
-          res.map((y) => (y?.id === entry?.id ? { ...y, mop: entry?.mop } : y)),
-        );
-      }
     }
+    await syncSourcePaymentMethod(entry, entry.mop);
 
     const remainingPayments = await updateStorageItem<TOtherOrdersOpts>(
       "pending_payment",

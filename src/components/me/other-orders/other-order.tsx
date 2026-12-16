@@ -1,26 +1,27 @@
 import React from "react";
-import { INVENTORY_OPTS, NAME_OPTS, OTHER_ORDERS } from "@/app/constants";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { InputSelect } from "@/components/ui/input-select";
 import { TInventoryList, TOptions, TOtherOrdersOpts, TOtherOrdersOptsData } from "../tables/types";
 import Payment from "../payment";
 import dayjs from "dayjs";
-import storage, { updateStorageItem } from "@/lib/localforage";
+import storage from "@/lib/localforage";
 import { recordPaidPendingPayments } from "@/lib/pending-payment-audit";
-import { isEmpty } from "lodash";
+import {
+  removeOrderFromPending,
+  syncOrderItemChange,
+  toPendingOrderEntry,
+} from "@/lib/order-pending";
 import { computeOrderAmount } from "./order-utils";
 
-export function capitalizeFirstLetter(str) {
-  if (!str) return ""; // Handle empty strings safely
+export function capitalizeFirstLetter(str: string) {
+  if (!str) return "";
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
 export default function OtherOrder({
   setOtherOrders,
-  otherOrders,
   data,
-  index: key,
   nameOpts,
   inventoryOpts,
   setNameOpts,
@@ -35,14 +36,19 @@ export default function OtherOrder({
   setNameOpts: React.Dispatch<React.SetStateAction<TOptions>>;
   setInventoryOpts: React.Dispatch<React.SetStateAction<TInventoryList>>;
 }) {
-  const updatePendingPayments = (update: (current: TOtherOrdersOpts) => TOtherOrdersOpts) =>
-    updateStorageItem<TOtherOrdersOpts>("pending_payment", update, []);
+  const applyOrderChange = async (changes: Partial<TOtherOrdersOptsData>) => {
+    const nextOrder: TOtherOrdersOptsData = {
+      ...data,
+      ...changes,
+      date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
+    };
 
-  // const [state, setState] = React.useState(data);
+    await syncOrderItemChange(nextOrder, inventoryOpts);
 
-  // React.useEffect(() => {
-  //   setState(data);
-  // }, [JSON.stringify(data)]);
+    setOtherOrders((prevState) =>
+      prevState?.map((x) => (x?.id === data?.id ? { ...x, ...changes, date: nextOrder.date } : x)),
+    );
+  };
 
   return (
     <div className='flex items-center gap-2'>
@@ -51,7 +57,7 @@ export default function OtherOrder({
         className='w-40'
         value={data?.name}
         options={nameOpts}
-        disabled={data?.mop}
+        disabled={Boolean(data?.mop)}
         onAddClick={async (add) => {
           const v = [
             ...(nameOpts || []),
@@ -66,50 +72,14 @@ export default function OtherOrder({
           setNameOpts(v);
         }}
         onValueChange={async (v) => {
-          await updatePendingPayments((pendingPayments) => {
-            const dataExists = !isEmpty(pendingPayments.find((item) => item.id === data.id));
-            if (dataExists) {
-              return pendingPayments.map((item) =>
-                item.id === data.id
-                  ? {
-                      ...data,
-                      name: v,
-                      date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                      item: item.item,
-                    }
-                  : item,
-              );
-            }
-
-            return !data?.mop
-              ? [
-                  ...pendingPayments,
-                  { ...data, name: v, date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A") },
-                ]
-              : pendingPayments;
-          });
-
-          // @ts-expect-error
-          setOtherOrders((prevState) =>
-            prevState?.map((x, y) => {
-              if (x?.id === data?.id) {
-                return {
-                  ...x,
-                  name: v,
-                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              }
-
-              return x;
-            }),
-          );
+          await applyOrderChange({ name: v });
         }}
       />
       <InputSelect
         className='!w-80'
         value={data?.item}
-        disabled={data?.mop}
-        options={inventoryOpts}
+        disabled={Boolean(data?.mop)}
+        options={inventoryOpts.map((option) => ({ label: option.label, value: option.value }))}
         onAddClick={async (add) => {
           const v = [
             ...(inventoryOpts || []),
@@ -117,6 +87,10 @@ export default function OtherOrder({
               id: dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
               label: capitalizeFirstLetter(add),
               value: dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
+              amount: "",
+              total_stock: "",
+              remaining: "",
+              remarks: "",
             },
           ];
 
@@ -124,58 +98,12 @@ export default function OtherOrder({
           setInventoryOpts(v);
         }}
         onValueChange={async (v) => {
-          const itemLabel = inventoryOpts?.find((option) => option?.value === v)?.label || v;
-
-          await updatePendingPayments((pendingPayments) => {
-            const dataExists = pendingPayments.some((item) => item.id === data.id);
-            if (dataExists) {
-              return pendingPayments.map((item) => {
-                if (item.id !== data.id) return item;
-                const nextQty = item.quantity || data?.quantity || "1";
-                return {
-                  ...data,
-                  item: itemLabel,
-                  quantity: nextQty,
-                  amount: computeOrderAmount(inventoryOpts, v, nextQty, item.amount || ""),
-                  date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              });
-            }
-
-            if (!data?.mop) {
-              const nextQty = data?.quantity || "1";
-              return [
-                ...pendingPayments,
-                {
-                  ...data,
-                  item: itemLabel,
-                  quantity: nextQty,
-                  amount: computeOrderAmount(inventoryOpts, v, nextQty, data?.amount || ""),
-                  date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                },
-              ];
-            }
-
-            return pendingPayments;
+          const nextQty = data?.quantity || "1";
+          await applyOrderChange({
+            item: v,
+            quantity: nextQty,
+            amount: computeOrderAmount(inventoryOpts, v, nextQty, data?.amount || ""),
           });
-
-          // @ts-expect-error
-          setOtherOrders((prevState) =>
-            prevState?.map((x, y) => {
-              if (x?.id === data?.id) {
-                const nextQty = x?.quantity || "1";
-                return {
-                  ...x,
-                  item: v,
-                  quantity: nextQty,
-                  amount: computeOrderAmount(inventoryOpts, v, nextQty, x?.amount || ""),
-                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              }
-
-              return x;
-            }),
-          );
         }}
       />
       <Input
@@ -193,59 +121,7 @@ export default function OtherOrder({
             quantity,
             data?.amount || "",
           );
-
-          const syncPending = async () => {
-            await updatePendingPayments((pendingPayments) => {
-              const dataExists = pendingPayments.some((item) => item.id === data.id);
-              if (dataExists) {
-                return pendingPayments.map((item) =>
-                  item.id === data.id
-                    ? {
-                        ...data,
-                        quantity,
-                        amount: nextAmount,
-                        date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                        item: item.item,
-                      }
-                    : item,
-                );
-              }
-
-              return !data?.mop
-                ? [
-                    ...pendingPayments,
-                    {
-                      ...data,
-                      quantity,
-                      amount: nextAmount,
-                      date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                    },
-                  ]
-                : pendingPayments;
-            });
-          };
-
-          setOtherOrders((prevState) =>
-            prevState?.map((x, y) => {
-              if (x?.id === data?.id) {
-                syncPending();
-
-                return {
-                  ...x,
-                  quantity,
-                  amount: computeOrderAmount(
-                    inventoryOpts,
-                    x?.item || "",
-                    quantity,
-                    x?.amount || "",
-                  ),
-                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              }
-
-              return x;
-            }),
-          );
+          void applyOrderChange({ quantity, amount: nextAmount });
         }}
       />
       <Input
@@ -253,220 +129,70 @@ export default function OtherOrder({
         className='w-36'
         type='number'
         value={data?.amount}
-        disabled={data?.mop}
+        disabled={Boolean(data?.mop)}
         onChange={(v) => {
-          const xx = async (amount: string) => {
-            await updatePendingPayments((pendingPayments) => {
-              const dataExists = pendingPayments.some((item) => item.id === data.id);
-              if (dataExists) {
-                return pendingPayments.map((item) =>
-                  item.id === data.id
-                    ? {
-                        ...data,
-                        amount,
-                        date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                        item: item.item,
-                      }
-                    : item,
-                );
-              }
-
-              return !data?.mop
-                ? [
-                    ...pendingPayments,
-                    { ...data, amount, date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A") },
-                  ]
-                : pendingPayments;
-            });
-          };
-
-          setOtherOrders((prevState) =>
-            prevState?.map((x, y) => {
-              if (x?.id === data?.id) {
-                xx(v.target.value);
-
-                return {
-                  ...x,
-                  amount: v.target.value,
-                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              }
-
-              return x;
-            }),
-          );
+          void applyOrderChange({ amount: v.target.value });
         }}
       />
       <Input
         placeholder='Remarks...'
         className='w-60'
-        disabled={data?.mop}
+        disabled={Boolean(data?.mop)}
         value={data?.remarks}
         onChange={(v) => {
-          const xx = async (remarks: string) => {
-            await updatePendingPayments((pendingPayments) => {
-              const dataExists = pendingPayments.some((item) => item.id === data.id);
-              if (dataExists) {
-                return pendingPayments.map((item) =>
-                  item.id === data.id
-                    ? {
-                        ...data,
-                        remarks,
-                        date: item.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                        item: item.item,
-                      }
-                    : item,
-                );
-              }
-
-              return !data?.mop
-                ? [
-                    ...pendingPayments,
-                    { ...data, remarks, date: data?.date || dayjs().format("YYYY/MM/DD hh:mm A") },
-                  ]
-                : pendingPayments;
-            });
-          };
-
-          setOtherOrders((prevState) =>
-            prevState?.map((x, y) => {
-              if (x?.id === data?.id) {
-                xx(v.target.value);
-
-                return {
-                  ...x,
-                  remarks: v.target.value,
-                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              }
-
-              return x;
-            }),
-          );
+          void applyOrderChange({ remarks: v.target.value });
         }}
       />
       <Input value={data?.date} placeholder='Date' className='w-48' disabled />
 
       <Payment
+        className=''
         mop={data?.mop}
-        // readOnly={data?.mop}
         onPayClick={async (type) => {
-          let paidPendingPayment: TOtherOrdersOpts[number] | undefined;
-          await updatePendingPayments((pendingPayments) => {
-            paidPendingPayment = pendingPayments.find((item) => item.id === data.id);
-            return pendingPayments
-                .map((item) =>
-                  item.id === data.id
-                    ? { ...item, mop: type, date: item.date || dayjs().format("YYYY/MM/DD hh:mm A") }
-                    : item,
-                )
-                .filter(
-                (x) =>
-                  (!x?.mop || x?.mop?.length <= 0) &&
-                  (x?.amount?.length > 0 ||
-                    x?.item?.length > 0 ||
-                    x?.name?.length > 0 ||
-                    x?.remarks?.length > 0),
-                );
-          });
-          if (paidPendingPayment) {
-            await recordPaidPendingPayments([{ ...paidPendingPayment, mop: type }]);
+          const nextDate = data?.date || dayjs().format("YYYY/MM/DD hh:mm A");
+          const nextOrder: TOtherOrdersOptsData = {
+            ...data,
+            mop: type,
+            date: nextDate,
+          };
+
+          if (type) {
+            const pendingList = ((await storage.getItem("pending_payment")) || []) as TOtherOrdersOpts;
+            const existingPending = pendingList.find((item) => item?.id === data.id);
+            if (existingPending) {
+              await recordPaidPendingPayments([{ ...existingPending, mop: type }]);
+            } else if (!data?.mop) {
+              await recordPaidPendingPayments([
+                { ...toPendingOrderEntry(nextOrder, inventoryOpts), mop: type },
+              ]);
+            }
           }
 
-          setOtherOrders((prevState) => {
-            const v = prevState?.map((x, y) => {
-              if (x?.id === data?.id) {
-                return {
-                  ...x,
-                  mop: type,
-                  date: x?.date || dayjs().format("YYYY/MM/DD hh:mm A"),
-                };
-              }
+          await syncOrderItemChange(nextOrder, inventoryOpts);
 
-              return x;
-            });
-
-            return v;
-          });
+          setOtherOrders((prevState) =>
+            prevState?.map((x) => (x?.id === data?.id ? { ...x, mop: type, date: nextDate } : x)),
+          );
         }}
       />
 
-      {/* {otherOrders?.length === key + 1 && (
-        <div className='flex items-center gap-0.5'>
-          {/* <Button
-            className='w-20 font-bold cursor-pointer'
-            onClick={async () => {
-              const v = {
-                ...OTHER_ORDERS[0],
-                id: dayjs().format("YYYY/MM/DD HH:mm:ss.SSS"),
-              };
-
-              setOtherOrders((prevState) => [...prevState, v]);
-            }}
-          >
-            <span>Add</span>
-          </Button> */}
-      {/* <Button
-            size={"xl"}
-            variant={"outline"}
-            className='w-20 font-bold cursor-pointer'
-            onClick={() => {
-              const xx = async () => {
-                const pendingPayment = (await storage.getItem("pending_payment")) as TOtherOrdersOpts;
-
-                await storage.setItem(
-                  "pending_payment",
-                  pendingPayment?.filter((x) => x?.id !== data?.id),
-                );
-              };
-
-              xx();
-
-              setOtherOrders((prevState) =>
-                prevState?.map((x, y) => {
-                  if (y === key) {
-                    return {
-                      ...x,
-                      amount: "",
-                      date: "",
-                      name: "",
-                      remarks: "",
-                      mop: "",
-                      item: "",
-                    };
-                  }
-
-                  return x;
-                }),
-              );
-            }}
-          >
-            <span>Clear</span>
-          </Button> */}
-      {/* </div> */}
-      {/* // )} */}
-
-      {/* {otherOrders?.length !== key + 1 && ( */}
       <Button
         variant='destructive'
         size={"xl"}
         className='w-20 font-bold cursor-pointer'
         onClick={async () => {
-          await updatePendingPayments((pendingPayments) =>
-            pendingPayments.filter((item) => item.id !== data?.id),
-          );
+          await removeOrderFromPending(data?.id);
 
-          const res = (await storage.getItem("other_orders")) || [];
+          const res = ((await storage.getItem("other_orders")) || []) as TOtherOrdersOpts;
           await storage.setItem(
             "other_orders",
-            res?.filter((x, y) => x?.id !== data?.id),
+            res?.filter((x) => x?.id !== data?.id),
           );
-          setOtherOrders((prevState) => prevState?.filter((x, y) => x?.id !== data?.id));
+          setOtherOrders((prevState) => prevState?.filter((x) => x?.id !== data?.id));
         }}
       >
         <span>Remove</span>
       </Button>
-      {/* // )} */}
     </div>
   );
 }

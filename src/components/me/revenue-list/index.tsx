@@ -102,7 +102,7 @@ export default function RevenueList() {
           }),
           pendingPayment: filterObject({
             filterDate: true,
-            object: pendingPayment,
+            object: pendingPayment.filter((payment) => !payment?.mop || payment.mop.trim().length === 0),
             filter_from: dayjs(item?.dateStringFrom),
             filter_to: dayjs(item?.dateStringTo),
             propertyName: "date",

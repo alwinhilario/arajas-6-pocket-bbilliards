@@ -65,10 +65,13 @@ const getPreciseTimestamp = (date: string, id?: string) => {
 const sumAmounts = (items: Array<{ amount?: string | number }>) =>
   items.reduce((total, item) => total + getAmount(item.amount), 0);
 const getMonthTotals = (month: MonthBreakdown) => {
-  const totalTableRates = sumAmounts(month.filteredTableHistory);
   const paidPendingPaymentIds = new Set(month.paidPendingPaymentIds);
   const paidPendingPlasada = month.filteredPaidPendingPayments.filter((payment) => payment.is_plasada);
-  const paidPendingNonPlasada = month.filteredPaidPendingPayments.filter((payment) => !payment.is_plasada);
+  const paidPendingTable = month.filteredPaidPendingPayments.filter((payment) => payment.is_table);
+  const paidPendingOrders = month.filteredPaidPendingPayments.filter(
+    (payment) => !payment.is_plasada && !payment.is_table,
+  );
+  const totalTableRates = sumAmounts(month.filteredTableHistory) + sumAmounts(paidPendingTable);
   const totalPlasada =
     sumAmounts(month.filteredPlasada.filter((record) => !paidPendingPaymentIds.has(record.id || ""))) +
     sumAmounts(paidPendingPlasada);
@@ -83,7 +86,7 @@ const getMonthTotals = (month: MonthBreakdown) => {
   );
   const totalOrders =
     sumAmounts(month.filteredOrders.filter((order) => !paidPendingPaymentIds.has(order.id))) +
-    sumAmounts(paidPendingNonPlasada);
+    sumAmounts(paidPendingOrders);
   const totalPendingPayments = sumAmounts(month.filteredPendingPayments);
   const totalExpenses = sumAmounts(month.filteredExpenses);
   const totalLockerIncome = sumAmounts(month.filteredLockerPayments);
@@ -145,6 +148,32 @@ export default function MonthlyRevenue() {
         readStorageList<TLockerList[number]>(LOCKER_STORAGE_KEY),
       ]);
       const lockerPayments = flattenLockerPayments(lockers);
+      const unpaidPendingPayments = pendingPayment.filter(
+        (payment) => !payment?.mop || payment.mop.trim().length === 0,
+      );
+      const tablePendingDeductionById = new Map<string, number>();
+      for (const payment of unpaidPendingPayments) {
+        if (!payment?.is_table || !payment.id) continue;
+        tablePendingDeductionById.set(
+          payment.id,
+          (tablePendingDeductionById.get(payment.id) || 0) + getAmount(payment.amount),
+        );
+      }
+      for (const payment of paidPendingPayments) {
+        if (!payment?.is_table || !payment.id) continue;
+        tablePendingDeductionById.set(
+          payment.id,
+          (tablePendingDeductionById.get(payment.id) || 0) + getAmount(payment.amount),
+        );
+      }
+      const adjustedTableHistory = tableHistory.map((record) => {
+        const deduction = tablePendingDeductionById.get(record.id) || 0;
+        if (deduction <= 0) return record;
+        return {
+          ...record,
+          amount: String(Math.max(0, getAmount(record.amount) - deduction)),
+        };
+      });
       const months: MonthBreakdown[] = [];
 
       let month = startDate.startOf("month");
@@ -184,13 +213,13 @@ export default function MonthlyRevenue() {
           propertyName: "date",
         });
         const filteredTableHistory = filterObject({
-          object: tableHistory.filter((record) => record?.status === "Timed out"),
+          object: adjustedTableHistory.filter((record) => record?.status === "Timed out"),
           filter_from: from.toDate(),
           filter_to: to.toDate(),
           propertyName: "in",
         });
         const filteredPendingPayments = filterObject({
-          object: pendingPayment,
+          object: unpaidPendingPayments,
           filter_from: from.toDate(),
           filter_to: to.toDate(),
           propertyName: "date",
@@ -264,13 +293,15 @@ export default function MonthlyRevenue() {
     if (!selectedMonth) return [];
 
     return [
-      ...selectedMonth.filteredTableHistory.map((record) => ({
-        date: record.in,
-        timestamp: getPreciseTimestamp(record.in, record.id),
-        type: "Table rates" as const,
-        description: record.value?.replaceAll("_", " ") || "Table",
-        amount: getAmount(record.amount),
-      })),
+      ...selectedMonth.filteredTableHistory
+        .filter((record) => getAmount(record.amount) > 0)
+        .map((record) => ({
+          date: record.in,
+          timestamp: getPreciseTimestamp(record.in, record.id),
+          type: "Table rates" as const,
+          description: record.value?.replaceAll("_", " ") || "Table",
+          amount: getAmount(record.amount),
+        })),
       ...selectedMonth.filteredOrders
         .filter((record) => !selectedMonth.paidPendingPaymentIds.includes(record.id))
         .map((record) => ({

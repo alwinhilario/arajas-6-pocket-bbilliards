@@ -63,7 +63,9 @@ export default function DailyRevenue() {
       );
       setPendingPayment(
         filterObject({
-          object: pendingPayment,
+          object: (Array.isArray(pendingPayment) ? pendingPayment : []).filter(
+            (item) => !item?.mop || item.mop.trim().length === 0,
+          ),
           filter_from: value?.date?.date_from,
           filter_to: value?.date?.date_to,
           propertyName: "date",

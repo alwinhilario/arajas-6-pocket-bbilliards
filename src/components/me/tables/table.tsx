@@ -238,54 +238,73 @@ export default function Table({
               return;
             }
 
-            const totalDue = Number.parseInt(updatedTable?.amount || "0", 10) || 0;
+            const tableId =
+              updatedTable?.id || data?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS");
+            const timedOutTable = {
+              ...updatedTable,
+              ...dataCb,
+              id: tableId,
+              status: "Timed out",
+              timed_out_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
+            };
+
+            const totalDue = Number.parseInt(timedOutTable?.amount || "0", 10) || 0;
             const mopTotalAmount =
               dataCb?.mop?.reduce((acc, item) => acc + (Number.parseInt(item?.amount || "0", 10) || 0), 0) ||
               0;
             const isPaidAtTimeout = mopTotalAmount >= totalDue;
 
             let membershipSettled = false;
-            if (isPaidAtTimeout && updatedTable?.membership_user_id && !updatedTable?.membership_rewards_settled) {
-              membershipSettled = await settleMembershipForPaidTable(updatedTable);
+            if (isPaidAtTimeout && timedOutTable?.membership_user_id && !timedOutTable?.membership_rewards_settled) {
+              membershipSettled = await settleMembershipForPaidTable(timedOutTable);
             }
 
             const allListTable = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
-            const exists = !isEmpty(allListTable?.find((x) => x?.id === data?.id));
+            const exists = !isEmpty(allListTable?.find((x) => x?.id === tableId));
 
-            if (exists) {
-              await updateStorageItem<TTableOpts>(
-                "all_tables_list",
-                (currentList) =>
-                  currentList.map((item) => {
-                    if (data?.id === item?.id) {
+            await updateStorageItem<TTableOpts>(
+              "all_tables_list",
+              (currentList) => {
+                const list = Array.isArray(currentList) ? currentList : [];
+                if (exists) {
+                  return list.map((item) => {
+                    if (tableId === item?.id) {
                       return {
                         ...item,
-                        ...dataCb,
-                        status: "Timed out",
-                        timed_out_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
+                        ...timedOutTable,
                         membership_rewards_settled: membershipSettled || item.membership_rewards_settled,
                         membership_stamps_added: membershipSettled || item.membership_stamps_added,
                       };
                     }
 
                     return item;
-                  }),
-                [],
-              );
-            }
+                  });
+                }
+                return [
+                  ...list,
+                  {
+                    ...timedOutTable,
+                    membership_rewards_settled: membershipSettled || timedOutTable.membership_rewards_settled,
+                    membership_stamps_added: membershipSettled || timedOutTable.membership_stamps_added,
+                  },
+                ];
+              },
+              [],
+            );
 
             if (totalDue > mopTotalAmount) {
               const pendingRemarks = formatPendingRemarksWithMemberName(
-                dataCb?.remarks ?? updatedTable?.remarks,
-                updatedTable?.membership_user_name,
+                dataCb?.remarks ?? timedOutTable?.remarks,
+                timedOutTable?.membership_user_name,
               );
               const pendingTablePayment = {
-                ...updatedTable,
-                name: updatedTable?.label,
-                value: updatedTable?.label,
+                ...timedOutTable,
+                id: tableId,
+                name: timedOutTable?.label,
+                value: timedOutTable?.label,
                 item: "N/A",
                 amount: String(totalDue - mopTotalAmount),
-                date: updatedTable?.out,
+                date: timedOutTable?.out || dayjs().format("YYYY/MM/DD HH:mm:ss"),
                 remarks: pendingRemarks,
                 mop: "",
                 is_table: true,
@@ -293,7 +312,7 @@ export default function Table({
               await updateStorageItem<TOtherOrdersOpts>(
                 "pending_payment",
                 (pendingPayments) => [
-                  ...pendingPayments.filter((payment) => payment.id !== data.id),
+                  ...pendingPayments.filter((payment) => payment.id !== tableId),
                   pendingTablePayment,
                 ],
                 [],
