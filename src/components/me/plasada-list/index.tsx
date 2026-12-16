@@ -17,7 +17,7 @@ const computePlasadaAmount = (paradaValue: string) => {
   if (!trimmed) return "";
   const parsed = Number.parseFloat(trimmed);
   if (!Number.isFinite(parsed) || parsed <= 0) return "";
-  return String(Math.round(parsed * 0.1 * 100) / 100);
+  return String(Math.round(parsed * 0.09090909090909 * 100) / 100);
 };
 
 export default function PlasadaList() {
