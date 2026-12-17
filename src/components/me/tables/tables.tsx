@@ -99,7 +99,7 @@ export default function Tables() {
 
       {/* <br /> */}
 
-      <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+      <div className='grid gap-4 grid-cols-3'>
         {tables
           ?.filter((item) => item?.value !== "table_7")
           .map((item, key) => (
