@@ -36,33 +36,35 @@ export default function TableTransfer({ data, setIsOpen, onConfirm, tables }: IP
         <br />
 
         <div className='grid grid-cols-3 gap-3 items-center justify-center flex-1'>
-          {tables?.map((item, key) => (
-            <button
-              type='button'
-              key={key}
-              className={clsx(
-                "rounded-full border-2 h-24 w-24 flex items-center justify-center m-auto border-black text-black font-bold ",
-                {
-                  "opacity-50 invisible cursor-not-allowed": item?.value === data?.value,
-                  "opacity-50 !cursor-not-allowed hover:!bg-transparent hover:!text-black":
-                    item?.value === data?.value || item?.in?.length > 0 || item?.out?.length > 0,
-                  "cursor-pointer hover:bg-black hover:text-white transition-all duration-100":
-                    item?.value !== data?.value,
-                  "bg-black text-white": state?.selectedTable?.value === item?.value,
-                },
-              )}
-              disabled={item?.value === data?.value || item?.in?.length > 0 || item?.out?.length > 0}
-              onClick={() => {
-                setState({
-                  selectedTable: item,
-                });
-              }}
-            >
-              <div>
-                {item?.label} {(item?.in?.length > 0 || item?.out?.length > 0) && "(Occupied)"}
-              </div>
-            </button>
-          ))}
+          {tables
+            ?.filter((item) => item?.value !== "table_7")
+            .map((item, key) => (
+              <button
+                type='button'
+                key={item?.value || key}
+                className={clsx(
+                  "rounded-full border-2 h-24 w-24 flex items-center justify-center m-auto border-black text-black font-bold ",
+                  {
+                    "opacity-50 invisible cursor-not-allowed": item?.value === data?.value,
+                    "opacity-50 !cursor-not-allowed hover:!bg-transparent hover:!text-black":
+                      item?.value === data?.value || item?.in?.length > 0 || item?.out?.length > 0,
+                    "cursor-pointer hover:bg-black hover:text-white transition-all duration-100":
+                      item?.value !== data?.value,
+                    "bg-black text-white": state?.selectedTable?.value === item?.value,
+                  },
+                )}
+                disabled={item?.value === data?.value || item?.in?.length > 0 || item?.out?.length > 0}
+                onClick={() => {
+                  setState({
+                    selectedTable: item,
+                  });
+                }}
+              >
+                <div>
+                  {item?.label} {(item?.in?.length > 0 || item?.out?.length > 0) && "(Occupied)"}
+                </div>
+              </button>
+            ))}
         </div>
 
         <br />

@@ -102,7 +102,7 @@ const RemainingTableTime = ({ storageUsed }: { storageUsed: string }) => {
   if (!now) return null;
 
   const upcoming = (tables || [])
-    .filter((item) => item?.out && !item?.is_open_time)
+    .filter((item) => item?.value !== "table_7" && item?.out && !item?.is_open_time)
     .map((item) => {
       const outTime = getEffectiveOutTime(item.in || "", item.out);
       return {
@@ -112,7 +112,9 @@ const RemainingTableTime = ({ storageUsed }: { storageUsed: string }) => {
       };
     })
     .sort((a, b) => a.remainingMs - b.remainingMs);
-  const openTimeTables = (tables || []).filter((item) => item?.is_open_time && item?.in);
+  const openTimeTables = (tables || []).filter(
+    (item) => item?.value !== "table_7" && item?.is_open_time && item?.in,
+  );
 
   if (upcoming.length === 0 && openTimeTables.length === 0) return null;
 

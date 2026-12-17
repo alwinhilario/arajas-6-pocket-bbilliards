@@ -100,16 +100,18 @@ export default function Tables() {
       {/* <br /> */}
 
       <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-        {tables?.map((item, key) => (
-          <Table
-            data={item}
-            key={key}
-            setIsOpen={setIsOpen}
-            setCurrentTable={setCurrentTable}
-            setTables={setTables}
-            tables={tables}
-          />
-        ))}
+        {tables
+          ?.filter((item) => item?.value !== "table_7")
+          .map((item, key) => (
+            <Table
+              data={item}
+              key={item?.value || key}
+              setIsOpen={setIsOpen}
+              setCurrentTable={setCurrentTable}
+              setTables={setTables}
+              tables={tables}
+            />
+          ))}
       </div>
     </div>
   );
