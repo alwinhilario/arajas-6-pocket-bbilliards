@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn, convertCurrency, parseAmount } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Command,
@@ -13,13 +13,11 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import clsx from "clsx";
 
 export type InputSelectOption = {
   label: string;
   value: string;
-  amount?: number;
+  amount?: number | string;
 };
 
 type InputSelectProps = Omit<React.ComponentProps<"input">, "value" | "defaultValue" | "onChange"> & {
@@ -113,35 +111,30 @@ function InputSelect({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
-        nativeButton={false}
         disabled={disabled}
-        render={
-          <InputGroup className={cn("w-full", className)}>
-            <InputGroupInput
-              value={displayValue}
-              placeholder={placeholder}
-              disabled={disabled}
-              onChange={(event) => {
-                setValue(event.target.value);
-                setOpen(true);
-              }}
-              {...inputProps}
-              className={clsx("capitalize", inputProps?.className || "")}
-              readOnly
-            />
-            <InputGroupAddon align='inline-end'>
-              <ChevronsUpDown className='size-4 opacity-50' />
-            </InputGroupAddon>
-          </InputGroup>
-        }
-      />
+        id={inputProps.id}
+        aria-label={inputProps["aria-label"]}
+        className={cn(
+          "flex h-12 w-full min-w-0 cursor-pointer items-center gap-2 rounded border border-input bg-transparent px-2.5 text-left text-base outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50",
+          className,
+        )}
+      >
+        <span className={cn("flex-1 truncate capitalize", !displayValue && "text-muted-foreground")}>
+          {displayValue || placeholder}
+        </span>
+        {open ? (
+          <ChevronUpIcon className='size-4 shrink-0 opacity-50' />
+        ) : (
+          <ChevronDownIcon className='size-4 shrink-0 opacity-50' />
+        )}
+      </PopoverTrigger>
 
       <PopoverContent
         data-slot='combobox-content'
-        className='w-(--anchor-width) p-1'
+        className='w-auto min-w-(--anchor-width) max-w-[min(32rem,calc(100vw-2rem))] p-1'
         align='start'
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        // Tapping opens the list without focusing search, so the on-screen keyboard stays closed.
+        initialFocus={(openType) => openType === "keyboard"}
       >
         {/* Pass value="" to stop cmdk from auto-selecting & scrolling list items */}
         <Command shouldFilter={false} value=''>
@@ -174,11 +167,13 @@ function InputSelect({
                     handleSelect(option.value);
                     setSearch("");
                   }}
-                  className='flex items-center justify-between py-2.5 px-3 text-base'
+                  className='flex items-center justify-between gap-4 py-1.5 px-3 text-lg leading-snug data-[checked=true]:bg-muted data-[checked=true]:font-bold [&>svg]:hidden'
                 >
-                  <span>{option.label}</span>
-                  {option.amount !== undefined && (
-                    <span className='text-muted-foreground text-xs'>PHP {option.amount}.00</span>
+                  <span className='min-w-0 flex-1'>{option.label}</span>
+                  {parseAmount(option.amount) > 0 && (
+                    <span className='shrink-0 whitespace-nowrap text-base text-muted-foreground'>
+                      {convertCurrency(parseAmount(option.amount))}
+                    </span>
                   )}
                 </CommandItem>
               ))}

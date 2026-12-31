@@ -7,6 +7,7 @@ import { TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
 import Payment from "../payment";
 import { Textarea } from "@/components/ui/textarea";
 import clsx from "clsx";
+import { convertCurrency, getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import storage, { onStorageChange } from "@/lib/localforage";
 import {
   calculateTableRate,
@@ -28,6 +29,11 @@ interface IProps {
 
 export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
   const [state, setState] = React.useState<TTableOptsData>();
+  // Timing out takes two steps: payment, then membership. Ending an open time stays on one screen.
+  const isTimeout = Boolean(data?.out);
+  const [step, setStep] = React.useState<"payment" | "membership">("payment");
+  const showPayment = !isTimeout || step === "payment";
+  const showMembership = !isTimeout || step === "membership";
   const [membershipUsers, setMembershipUsers] = React.useState<TMembershipUserList>([]);
   const [activeTables, setActiveTables] = React.useState<TTableOpts>([]);
 
@@ -97,10 +103,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
             rewards: nextRewards,
           })
         : Number.parseInt(prevState.table_rates || "0", 10) || 0;
-      const totalOthers = (prevState.others || []).reduce(
-        (acc, item) => acc + (Number.parseInt(item?.amount || "0", 10) || 0),
-        0,
-      );
+      const totalOthers = getTotalAmount(prevState.others);
       const nextAmount = shouldRecalc
         ? nextTableRate > 0 || totalOthers > 0
           ? `${nextTableRate + totalOthers}`
@@ -137,6 +140,9 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
   const isMemberPromoRate =
     Boolean(state?.membership_user_id) && isWithinMemberPromoHours(state?.in, state?.out);
 
+  const totalPaid = getTotalAmount(state?.mop);
+  const balance = roundToCentavos(parseAmount(state?.amount) - totalPaid);
+
   return (
     <div
       className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-10'
@@ -163,6 +169,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
         </div>
 
         <div className='space-y-3 pb-3'>
+          {showMembership && (
           <div className='flex items-start gap-2'>
             <div className='w-32 pt-2 font-semibold'>Membership:</div>
             <div className='flex-1 space-y-2'>
@@ -231,20 +238,33 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
               )}
             </div>
           </div>
+          )}
 
           {state?.out && (
             <div className='flex gap-2'>
               <div className='w-32 font-semibold'>Total Amount:</div>
               <div className='flex-1 font-bold'>
-                {parseInt(state?.amount || "0") > 0
-                  ? `PHP ${parseInt(`${state?.amount || "0"}`)}.00`
-                  : "PHP 0.00"}
+                {convertCurrency(parseAmount(state?.amount))}
               </div>
             </div>
           )}
+          {isTimeout && step === "membership" && (
+            <>
+              <div className='flex gap-2'>
+                <div className='w-32 font-semibold'>Payment:</div>
+                <div className='flex-1 font-bold'>{convertCurrency(totalPaid)}</div>
+              </div>
+              {balance !== 0 && (
+                <div className={clsx("flex gap-2", balance > 0 ? "text-red-600" : "text-blue-600")}>
+                  <div className='w-32 font-semibold'>{balance > 0 ? "Pending:" : "Change:"}</div>
+                  <div className='flex-1 font-bold'>{convertCurrency(Math.abs(balance))}</div>
+                </div>
+              )}
+            </>
+          )}
         </div>
 
-        {state?.out && parseInt(state?.amount || "0") > 0 && (
+        {showPayment && state?.out && parseAmount(state?.amount) > 0 && (
           <>
             <div className='flex gap-2'>
               <div className='w-32 font-semibold'>Payment:</div>
@@ -282,7 +302,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                         mop={item?.label}
                         className={clsx({
                           "border-red-500":
-                            parseInt(item?.amount || "0") > 0 && (item?.label || "")?.length <= 0,
+                            parseAmount(item?.amount) > 0 && (item?.label || "")?.length <= 0,
                         })}
                         onPayClick={(type) => {
                           // @ts-expect-error
@@ -301,7 +321,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                           }));
                         }}
                       />
-                      {parseInt(item?.amount || "0") > 0 && (item?.label || "")?.length <= 0 ? (
+                      {parseAmount(item?.amount) > 0 && (item?.label || "")?.length <= 0 ? (
                         <small className='pt-px text-red-500'>MOP is required.</small>
                       ) : (
                         <small className='pt-px text-red-500 opacity-0'>RA</small>
@@ -380,23 +400,31 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
             size='xl'
             className={"cursor-pointer flex-1"}
             onClick={() => {
+              if (isTimeout && step === "payment") {
+                setStep("membership");
+                return;
+              }
               onConfirm(state);
             }}
             disabled={state?.mop?.some(
-              (x) => parseInt(x?.amount || "0") > 0 && (x?.label || "")?.length <= 0,
+              (x) => parseAmount(x?.amount) > 0 && (x?.label || "")?.length <= 0,
             )}
           >
-            Confirm
+            {isTimeout && step === "payment" ? "Proceed" : "Confirm"}
           </Button>
           <Button
             size='xl'
             className={"cursor-pointer flex-1"}
             variant={"outline"}
             onClick={() => {
+              if (isTimeout && step === "membership") {
+                setStep("payment");
+                return;
+              }
               setIsOpen((prevState) => !prevState);
             }}
           >
-            Cancel
+            {isTimeout && step === "membership" ? "Back" : "Cancel"}
           </Button>
         </div>
       </Card>

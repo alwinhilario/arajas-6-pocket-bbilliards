@@ -2,6 +2,7 @@ import React from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { InputSelect } from "@/components/ui/input-select";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { TInventoryList, TOptions, TOtherOrdersOpts, TOtherOrdersOptsData } from "../tables/types";
 import Payment from "../payment";
 import dayjs from "dayjs";
@@ -12,7 +13,7 @@ import {
   syncOrderItemChange,
   toPendingOrderEntry,
 } from "@/lib/order-pending";
-import { computeOrderAmount } from "./order-utils";
+import { computeAmountForQuantity, computeOrderAmount } from "./order-utils";
 
 export function capitalizeFirstLetter(str: string) {
   if (!str) return "";
@@ -106,18 +107,14 @@ export default function OtherOrder({
           });
         }}
       />
-      <Input
-        placeholder='Qty'
-        className='w-20'
-        type='number'
-        min={1}
-        value={data?.quantity ?? ""}
+      <QuantityStepper
+        value={data?.quantity}
         disabled={Boolean(data?.mop)}
-        onChange={(v) => {
-          const quantity = v.target.value;
-          const nextAmount = computeOrderAmount(
+        onChange={(quantity) => {
+          const nextAmount = computeAmountForQuantity(
             inventoryOpts,
             data?.item || "",
+            data?.quantity || "1",
             quantity,
             data?.amount || "",
           );

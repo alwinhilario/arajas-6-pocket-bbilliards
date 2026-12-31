@@ -5,7 +5,7 @@ import dayjs from "dayjs";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { syncUnpaidOrdersToPending } from "@/lib/order-pending";
 import { syncUnpaidPlasadaToPending } from "@/lib/plasada-pending";
-import { getTotalAmount } from "@/lib/utils";
+import { getTotalAmount, parseAmount } from "@/lib/utils";
 import { TOtherOrdersOpts } from "../tables/types";
 
 export const PENDING_PAYMENT_CHECK_STORAGE_KEY = "pending_payment_checks";
@@ -61,7 +61,7 @@ export default function PendingPaymentMonitor() {
         const payments = (storedPayments || []).filter(
           (payment) =>
             (!payment.mop || payment.mop.trim().length === 0) &&
-            Number.parseInt(payment.amount || "0", 10) > 0,
+            parseAmount(payment.amount) > 0,
         );
         const snapshot: PendingPaymentSnapshot = {
           date: now.format("YYYY/MM/DD HH:mm:ss.SSS"),
@@ -69,7 +69,7 @@ export default function PendingPaymentMonitor() {
           items: payments.map((payment) => ({
             name: payment.name || "",
             item: payment.item || "",
-            amount: Number.parseInt(payment.amount || "0", 10),
+            amount: parseAmount(payment.amount),
           })),
         };
 

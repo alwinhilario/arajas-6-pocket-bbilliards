@@ -8,6 +8,14 @@ dayjs.extend(isSameOrAfter);
 
 const PLASADA_MOP_ADDED_CUTOFF = "2026-12-04";
 
+export const computePlasadaAmount = (paradaValue: string) => {
+  const trimmed = paradaValue.trim();
+  if (!trimmed) return "";
+  const parsed = Number.parseFloat(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) return "";
+  return String(Math.round(parsed * 0.09090909090909 * 100) / 100);
+};
+
 let pendingPlasadaSync: Promise<void> = Promise.resolve();
 
 export const isPlasadaUnpaid = (item: TOutList[number] | null | undefined): boolean => {

@@ -2,8 +2,7 @@
 
 import React from "react";
 import dayjs from "dayjs";
-import { FaEdit, FaEye, FaLock, FaMoneyBillWave, FaPlus, FaTrash } from "react-icons/fa";
-import { Badge } from "@/components/ui/badge";
+import { FaEdit, FaHistory, FaLock, FaPlus, FaTrash } from "react-icons/fa";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -16,7 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import Payment from "@/components/me/payment";
 import type {
   TLockerEntry,
@@ -48,8 +46,18 @@ const MOP_BADGE_CLASSES: Record<TLockerPaymentMethod, string> = {
   cash: "border border-blue-600 bg-white text-blue-600",
 };
 
-const formatMonths = (months: number) => `${months} ${months === 1 ? "month" : "months"}`;
 const formatDays = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
+
+/** One plain line that says where a locker stands. */
+const getLockerStatus = (entry: TLockerEntry) => {
+  const { daysDelayed, nextDeadline } = getLockerBillingSummary(entry);
+  const deadline = nextDeadline.format("MMM D, YYYY");
+  if (daysDelayed > 0)
+    return { label: `${formatDays(daysDelayed)} late`, deadline, className: "bg-red-100 text-red-700" };
+  if (nextDeadline.isSame(dayjs(), "day"))
+    return { label: "Due today", deadline, className: "bg-amber-100 text-amber-800" };
+  return { label: "OK", deadline, className: "bg-green-100 text-green-700" };
+};
 
 export default function Locker() {
   const [lockers, setLockers] = React.useState<TLockerList>([]);
@@ -64,7 +72,6 @@ export default function Locker() {
 
   // Proceed to Payment dialog state
   const [paymentLockerId, setPaymentLockerId] = React.useState<string | null>(null);
-  const [paymentMonths, setPaymentMonths] = React.useState("1");
   const [paymentAmount, setPaymentAmount] = React.useState("");
   const [paymentMop, setPaymentMop] = React.useState<TLockerPaymentMethod | "">("");
   const [paymentRemarks, setPaymentRemarks] = React.useState("");
@@ -148,8 +155,8 @@ export default function Locker() {
   const openPaymentModal = (entry: TLockerEntry) => {
     const currentDeadline = getLockerCurrentDeadline(entry);
     setPaymentLockerId(entry.id);
-    setPaymentMonths("1");
-    setPaymentAmount("");
+    // Start from what this locker paid last time; it can still be changed.
+    setPaymentAmount(entry.payments?.[entry.payments.length - 1]?.amount || "");
     setPaymentMop("");
     setPaymentRemarks("");
     setPaymentNewDeadline(currentDeadline.add(1, "month").toDate());
@@ -158,13 +165,10 @@ export default function Locker() {
   const paymentLocker = lockers.find((item) => item.id === paymentLockerId) || null;
   const detailsLocker = lockers.find((item) => item.id === detailsLockerId) || null;
 
-  const parsedMonths = Number.parseInt(paymentMonths, 10);
   const parsedAmount = Number.parseFloat(paymentAmount);
   const isPaymentValid =
     Boolean(paymentLocker) &&
     Boolean(paymentNewDeadline) &&
-    Number.isInteger(parsedMonths) &&
-    parsedMonths >= 1 &&
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0 &&
     (paymentMop === "gcash" || paymentMop === "maya" || paymentMop === "cash");
@@ -177,7 +181,7 @@ export default function Locker() {
 
     const newPayment: TLockerPayment = {
       id: makeId(),
-      months: parsedMonths,
+      months: Math.max(1, Math.round(coveredUntil.diff(coveredFrom, "month", true))),
       amount: String(parsedAmount),
       mop: paymentMop,
       paidAt: dayjs().toISOString(),
@@ -199,7 +203,6 @@ export default function Locker() {
     );
 
     setPaymentLockerId(null);
-    setPaymentMonths("1");
     setPaymentAmount("");
     setPaymentMop("");
     setPaymentRemarks("");
@@ -234,23 +237,15 @@ export default function Locker() {
 
   const filteredLockers = React.useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return lockers;
-    return lockers.filter(
-      (item) => item.userName.toLowerCase().includes(query) || item.lockerNo.toLowerCase().includes(query),
-    );
+    return lockers
+      .filter(
+        (item) =>
+          !query || item.userName.toLowerCase().includes(query) || item.lockerNo.toLowerCase().includes(query),
+      )
+      .sort((a, b) => getLockerCurrentDeadline(a).valueOf() - getLockerCurrentDeadline(b).valueOf());
   }, [lockers, search]);
 
-  const summary = React.useMemo(() => {
-    return lockers.reduce(
-      (acc, item) => {
-        const billing = getLockerBillingSummary(item);
-        acc.totalLockers += 1;
-        acc.totalCollected += billing.totalPaidAmount;
-        return acc;
-      },
-      { totalLockers: 0, totalCollected: 0 },
-    );
-  }, [lockers]);
+  const lateCount = lockers.filter((item) => getLockerBillingSummary(item).daysDelayed > 0).length;
 
   const canSaveForm = userName.trim().length > 0 && lockerNo.trim().length > 0 && Boolean(createdDate);
 
@@ -271,10 +266,9 @@ export default function Locker() {
       >
         <DialogContent className='sm:max-w-md'>
           <DialogHeader>
-            <DialogTitle>{editingLocker ? "Edit Locker" : "Create Locker"}</DialogTitle>
+            <DialogTitle>{editingLocker ? "Edit Locker" : "Add Locker"}</DialogTitle>
             <DialogDescription>
-              Enter the user name, locker number, and start date. Monthly payment deadlines are calculated
-              every month from this date.
+              Payment is due every month from the start date.
             </DialogDescription>
           </DialogHeader>
           <div className='space-y-3'>
@@ -296,7 +290,7 @@ export default function Locker() {
               />
             </label>
             <div className='space-y-1'>
-              <div className='font-semibold'>Date</div>
+              <div className='font-semibold'>Start Date</div>
               <DatePicker
                 value={createdDate}
                 onChange={setCreatedDate}
@@ -306,7 +300,7 @@ export default function Locker() {
             </div>
             {createdDate && (
               <div className='rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground'>
-                Initial next payment deadline:{" "}
+                First payment due:{" "}
                 <span className='font-semibold text-foreground'>
                   {getLockerNextDeadline(dayjs(createdDate).format("YYYY-MM-DD"), 0).format("MMM DD, YYYY")}
                 </span>
@@ -318,7 +312,7 @@ export default function Locker() {
               Cancel
             </Button>
             <Button disabled={!canSaveForm} onClick={() => void saveLocker()}>
-              {editingLocker ? "Save Changes" : "Create Locker"}
+              {editingLocker ? "Save" : "Add"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -335,48 +329,24 @@ export default function Locker() {
           {paymentLocker && currentPaymentDeadline && (
             <>
               <DialogHeader>
-                <DialogTitle>Proceed to Payment</DialogTitle>
+                <DialogTitle>Pay Locker #{paymentLocker.lockerNo}</DialogTitle>
                 <DialogDescription>
-                  {paymentLocker.userName} · Locker #{paymentLocker.lockerNo}
+                  {paymentLocker.userName} · Due {currentPaymentDeadline.format("MMM D, YYYY")}
                 </DialogDescription>
               </DialogHeader>
               <div className='space-y-3'>
-                <div className='flex items-center justify-between rounded-md border bg-muted/40 p-3 text-xs'>
-                  <span className='text-muted-foreground'>Current Deadline:</span>
-                  <span className='font-semibold'>{currentPaymentDeadline.format("MMM DD, YYYY")}</span>
-                </div>
-
-                {/* <label className='block space-y-1'>
-                  <span className='font-semibold'>How Many Months</span>
-                  <Input
-                    type='number'
-                    min='1'
-                    step='1'
-                    placeholder='1'
-                    value={paymentMonths}
-                    onChange={(event) => {
-                      const nextValue = event.target.value;
-                      setPaymentMonths(nextValue);
-                      const nextMonths = Number.parseInt(nextValue, 10);
-                      if (Number.isInteger(nextMonths) && nextMonths >= 1) {
-                        setPaymentNewDeadline(currentPaymentDeadline.add(nextMonths, "month").toDate());
-                      }
-                    }}
-                  />
-                </label> */}
-
                 <div className='space-y-1'>
-                  <div className='font-semibold'>New Deadline After Payment</div>
+                  <div className='font-semibold'>Paid Until</div>
                   <DatePicker
                     value={paymentNewDeadline}
                     onChange={setPaymentNewDeadline}
                     className='h-12 w-full text-sm'
-                    buttonProps={{ "aria-label": "New deadline after payment" }}
+                    buttonProps={{ "aria-label": "Paid until" }}
                   />
                 </div>
 
                 <label className='block space-y-1'>
-                  <span className='font-semibold'>Amount (PHP)</span>
+                  <span className='font-semibold'>Amount</span>
                   <Input
                     type='number'
                     min='0'
@@ -396,7 +366,7 @@ export default function Locker() {
                 </label>
 
                 <div className='space-y-1'>
-                  <div className='font-semibold'>Mode of Payment</div>
+                  <div className='font-semibold'>MOP</div>
                   <Payment
                     className='w-full'
                     mop={paymentMop}
@@ -409,7 +379,7 @@ export default function Locker() {
                   Cancel
                 </Button>
                 <Button disabled={!isPaymentValid} onClick={() => void confirmPayment()}>
-                  Confirm Payment
+                  Confirm
                 </Button>
               </DialogFooter>
             </>
@@ -424,139 +394,76 @@ export default function Locker() {
           if (!open) setDetailsLockerId(null);
         }}
       >
-        <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-3xl'>
-          {detailsLocker &&
-            (() => {
-              const billing = getLockerBillingSummary(detailsLocker);
-              const history = [...(detailsLocker.payments || [])].reverse();
-              return (
-                <>
-                  <DialogHeader>
-                    <DialogTitle className='flex items-center gap-2'>
-                      <FaLock className='h-4 w-4 text-gray-700' />
-                      {detailsLocker.userName} — Locker #{detailsLocker.lockerNo}
-                    </DialogTitle>
-                    <DialogDescription>
-                      Created {dayjs(detailsLocker.createdDate).format("MMM DD, YYYY")} · Next Deadline:{" "}
-                      {billing.nextDeadline.format("MMM DD, YYYY")} ·{" "}
-                      {billing.daysDelayed > 0 ? `${formatDays(billing.daysDelayed)} delayed` : "On time"}
-                    </DialogDescription>
-                  </DialogHeader>
+        <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-md'>
+          {detailsLocker && (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  #{detailsLocker.lockerNo} · <span className='capitalize'>{detailsLocker.userName}</span>
+                </DialogTitle>
+                <DialogDescription>Due {getLockerStatus(detailsLocker).deadline}</DialogDescription>
+              </DialogHeader>
 
-                  <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
-                    <div className='rounded-md border bg-gray-50 p-3'>
-                      <div className='text-xs text-muted-foreground'>Paid Months</div>
-                      <div className='text-base font-bold'>{formatMonths(billing.paidMonths)}</div>
-                    </div>
-                    <div className='rounded-md border bg-gray-50 p-3'>
-                      <div className='text-xs text-muted-foreground'>Total Paid</div>
-                      <div className='text-base font-bold text-green-600'>
-                        {convertCurrency(billing.totalPaidAmount, false)}
+              {(detailsLocker.payments || []).length > 0 ? (
+                <ul className='max-h-[50vh] divide-y overflow-y-auto rounded border'>
+                  {[...detailsLocker.payments].reverse().map((payment) => (
+                    <li key={payment.id} className='flex items-center gap-3 px-3 py-2'>
+                      <div className='min-w-0 flex-1'>
+                        <div className='font-semibold'>{dayjs(payment.paidAt).format("MMM D, YYYY")}</div>
+                        <div className='text-xs text-muted-foreground'>
+                          Paid until {dayjs(payment.coveredUntil).format("MMM D, YYYY")}
+                          {payment.remarks && ` · ${payment.remarks}`}
+                        </div>
                       </div>
-                    </div>
-                    <div className='rounded-md border bg-gray-50 p-3'>
-                      <div className='text-xs text-muted-foreground'>Next Deadline</div>
-                      <div className='text-base font-bold'>{billing.nextDeadline.format("MMM DD, YYYY")}</div>
-                    </div>
-                    <div className='rounded-md border bg-gray-50 p-3'>
-                      <div className='text-xs text-muted-foreground'>Days Delayed</div>
-                      <div
-                        className={clsx(
-                          "text-base font-bold",
-                          billing.daysDelayed > 0 ? "text-red-600" : "text-green-600",
-                        )}
+                      <span
+                        className={clsx("rounded px-2 py-0.5 text-xs font-bold", MOP_BADGE_CLASSES[payment.mop])}
                       >
-                        {formatDays(billing.daysDelayed)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className='space-y-2'>
-                    <div className='flex items-center justify-between'>
-                      <h3 className='font-semibold'>Payment History</h3>
+                        {MOP_LABELS[payment.mop]}
+                      </span>
+                      <span className='font-semibold'>
+                        {convertCurrency(Number.parseFloat(payment.amount) || 0, false)}
+                      </span>
                       <Button
-                        size='sm'
-                        onClick={() => {
-                          setDetailsLockerId(null);
-                          openPaymentModal(detailsLocker);
-                        }}
+                        size='xl'
+                        variant='ghost'
+                        className='w-11 text-red-600'
+                        aria-label='Delete payment record'
+                        onClick={() => setPaymentToDelete({ lockerId: detailsLocker.id, payment })}
                       >
-                        <FaMoneyBillWave className='h-3.5 w-3.5' />
-                        Proceed to Payment
+                        <FaTrash />
                       </Button>
-                    </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className='rounded border border-dashed p-6 text-center text-muted-foreground'>
+                  No payments yet.
+                </div>
+              )}
 
-                    {history.length > 0 ? (
-                      <div className='rounded-md border'>
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600'>Paid On</TableHead>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600'>Months</TableHead>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600'>
-                                Covered Period
-                              </TableHead>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600'>MOP</TableHead>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600 text-right'>
-                                Amount
-                              </TableHead>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600'>Remarks</TableHead>
-                              <TableHead className='bg-gray-100 font-bold text-gray-600'></TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {history.map((payment) => (
-                              <TableRow key={payment.id}>
-                                <TableCell>{dayjs(payment.paidAt).format("MMM DD, YYYY hh:mm A")}</TableCell>
-                                <TableCell>{formatMonths(payment.months)}</TableCell>
-                                <TableCell>
-                                  {dayjs(payment.coveredFrom).format("MMM DD, YYYY")} →{" "}
-                                  {dayjs(payment.coveredUntil).format("MMM DD, YYYY")}
-                                </TableCell>
-                                <TableCell>
-                                  <span
-                                    className={clsx(
-                                      "inline-flex items-center rounded px-2 py-0.5 text-xs font-bold",
-                                      MOP_BADGE_CLASSES[payment.mop],
-                                    )}
-                                  >
-                                    {MOP_LABELS[payment.mop]}
-                                  </span>
-                                </TableCell>
-                                <TableCell className='text-right font-semibold'>
-                                  {convertCurrency(Number.parseFloat(payment.amount) || 0, false)}
-                                </TableCell>
-                                <TableCell className='text-muted-foreground'>
-                                  {payment.remarks || "--"}
-                                </TableCell>
-                                <TableCell className='text-right'>
-                                  <Button
-                                    size='icon-sm'
-                                    variant='destructive'
-                                    aria-label='Delete payment record'
-                                    onClick={() =>
-                                      setPaymentToDelete({ lockerId: detailsLocker.id, payment })
-                                    }
-                                  >
-                                    <FaTrash className='h-3 w-3' />
-                                  </Button>
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    ) : (
-                      <div className='rounded-lg border border-dashed p-6 text-center text-muted-foreground'>
-                        No payments recorded yet for this locker.
-                      </div>
-                    )}
-                  </div>
-
-                  <DialogFooter showCloseButton />
-                </>
-              );
-            })()}
+              <div className='flex gap-2'>
+                <Button
+                  size='xl'
+                  variant='outline'
+                  className='flex-1'
+                  onClick={() => {
+                    setDetailsLockerId(null);
+                    openCreateForm(detailsLocker);
+                  }}
+                >
+                  <FaEdit /> Edit
+                </Button>
+                <Button
+                  size='xl'
+                  variant='destructive'
+                  className='flex-1'
+                  onClick={() => setLockerToDelete(detailsLocker)}
+                >
+                  <FaTrash /> Delete Locker
+                </Button>
+              </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -611,154 +518,68 @@ export default function Locker() {
         </DialogContent>
       </Dialog>
 
-      {/* Top Bar */}
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div>
           <h2 className='flex items-center gap-2 text-lg font-bold'>
             <FaLock className='h-4 w-4 text-gray-700' /> Locker
           </h2>
           <p className='text-sm text-muted-foreground'>
-            Manage locker rentals, monthly payment deadlines, delays, and payment history.
+            {lockers.length} {lockers.length === 1 ? "locker" : "lockers"}
+            {lateCount > 0 && <span className='font-semibold text-red-600'> · {lateCount} late</span>}
           </p>
         </div>
 
-        <div className='flex flex-wrap items-center gap-2'>
+        <div className='flex items-center gap-2'>
           <Input
-            placeholder='Search name or locker no...'
-            className='h-10 w-56 text-sm'
+            placeholder='Search'
+            aria-label='Search name or locker number'
+            className='w-48'
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <Button size='xl' className='cursor-pointer' onClick={() => openCreateForm()}>
-            <FaPlus className='h-4 w-4' />
-            Add Locker
+          <Button size='xl' className='h-12 cursor-pointer' onClick={() => openCreateForm()}>
+            <FaPlus /> Add
           </Button>
         </div>
       </div>
 
-      {/* Summary Badges */}
-      <div className='flex flex-wrap gap-2 text-xs font-semibold'>
-        <span className='rounded-md border bg-gray-50 px-3 py-1.5'>
-          Total Lockers: {summary.totalLockers}
-        </span>
-        <span className='rounded-md border border-green-300 bg-green-50 px-3 py-1.5 text-green-700'>
-          Total Collected: {convertCurrency(summary.totalCollected, false)}
-        </span>
-      </div>
-
-      {/* Main Locker Table */}
-      <div className='overflow-x-auto rounded-md border'>
-        <Table>
-          <TableHeader>
-            <TableRow className='px-2 font-bold text-gray-600'>
-              <TableHead className='bg-gray-100 px-3 font-bold'>User Name</TableHead>
-              <TableHead className='bg-gray-100 px-3 font-bold'>Locker No.</TableHead>
-              <TableHead className='bg-gray-100 px-3 font-bold'>Date</TableHead>
-              <TableHead className='bg-gray-100 px-3 font-bold'>Deadline of Next Payment</TableHead>
-              <TableHead className='bg-gray-100 px-3 font-bold'>How Many Months</TableHead>
-              <TableHead className='bg-gray-100 px-3 font-bold'>Days Delayed</TableHead>
-              <TableHead className='bg-gray-100 px-3 font-bold text-right'>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredLockers.map((entry) => {
-              const billing = getLockerBillingSummary(entry);
-              const isDelayed = billing.daysDelayed > 0;
-              const isDueToday = billing.daysDelayed === 0 && billing.nextDeadline.isSame(dayjs(), "day");
-
-              return (
-                <TableRow key={entry.id}>
-                  <TableCell className='px-3 font-semibold'>{entry.userName}</TableCell>
-                  <TableCell className='px-3'>
-                    <Badge variant='outline' className='font-mono font-bold'>
-                      #{entry.lockerNo}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className='px-3'>{dayjs(entry.createdDate).format("MMM DD, YYYY")}</TableCell>
-                  <TableCell className='px-3'>
-                    <span
-                      className={clsx("font-medium", {
-                        "font-bold text-red-600": isDelayed,
-                        "font-bold text-amber-600": isDueToday,
-                      })}
-                    >
-                      {billing.nextDeadline.format("MMM DD, YYYY")}
-                    </span>
-                    {isDueToday && (
-                      <Badge variant='outline' className='ml-2 border-amber-400 bg-amber-50 text-amber-700'>
-                        Due today
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className='px-3'>
-                    <div className='flex flex-wrap items-center gap-1.5'>
-                      <span className='font-medium'>{formatMonths(billing.paidMonths)}</span>
-                      {billing.monthsOverdue > 0 && (
-                        <Badge variant='destructive'>
-                          {billing.monthsOverdue} {billing.monthsOverdue === 1 ? "mo" : "mos"} overdue
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className='px-3'>
-                    {isDelayed ? (
-                      <Badge variant='destructive' className='font-bold'>
-                        {formatDays(billing.daysDelayed)}
-                      </Badge>
-                    ) : (
-                      <Badge variant='success'>0 days</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className='px-3'>
-                    <div className='flex flex-wrap items-center justify-end gap-2'>
-                      <Button size='sm' className='cursor-pointer' onClick={() => openPaymentModal(entry)}>
-                        <FaMoneyBillWave className='h-3.5 w-3.5' />
-                        Proceed to Payment
-                      </Button>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        className='cursor-pointer'
-                        onClick={() => setDetailsLockerId(entry.id)}
-                      >
-                        <FaEye className='h-3.5 w-3.5' />
-                        View Details ({(entry.payments || []).length})
-                      </Button>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        className='cursor-pointer'
-                        onClick={() => openCreateForm(entry)}
-                      >
-                        <FaEdit className='h-3.5 w-3.5' />
-                        Edit
-                      </Button>
-                      <Button
-                        size='sm'
-                        variant='destructive'
-                        className='cursor-pointer'
-                        onClick={() => setLockerToDelete(entry)}
-                      >
-                        <FaTrash className='h-3.5 w-3.5' />
-                        Delete
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-            {filteredLockers.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className='py-8 text-center text-muted-foreground'>
-                  {lockers.length === 0
-                    ? "No lockers yet. Click Add Locker to create one."
-                    : "No lockers match your search."}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      {filteredLockers.length > 0 ? (
+        <ul className='divide-y rounded border'>
+          {filteredLockers.map((entry) => {
+            const status = getLockerStatus(entry);
+            return (
+              <li key={entry.id} className='flex items-center gap-3 px-3 py-2'>
+                <span className='min-w-12 rounded border bg-gray-50 px-2 py-1.5 text-center font-bold'>
+                  #{entry.lockerNo.replace(/^#/, "")}
+                </span>
+                <div className='min-w-0 flex-1'>
+                  <div className='truncate text-base font-semibold capitalize'>{entry.userName}</div>
+                  <div className='text-sm text-muted-foreground'>Due {status.deadline}</div>
+                </div>
+                <span className={clsx("rounded px-2 py-1 text-sm font-semibold", status.className)}>
+                  {status.label}
+                </span>
+                <Button size='xl' className='cursor-pointer px-5' onClick={() => openPaymentModal(entry)}>
+                  Pay
+                </Button>
+                <Button
+                  size='xl'
+                  variant='outline'
+                  className='w-11 cursor-pointer'
+                  aria-label={`History and options for ${entry.userName}`}
+                  onClick={() => setDetailsLockerId(entry.id)}
+                >
+                  <FaHistory />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className='rounded border border-dashed py-8 text-center text-muted-foreground'>
+          {lockers.length === 0 ? "No lockers yet. Tap Add to create one." : "No lockers match your search."}
+        </div>
+      )}
     </Card>
   );
 }

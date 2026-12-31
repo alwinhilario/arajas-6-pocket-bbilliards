@@ -2,6 +2,7 @@ import React from "react";
 import { Card } from "@/components/ui/card";
 import storage, { onStorageChange } from "@/lib/localforage";
 import {
+  computePlasadaAmount,
   removePlasadaFromPending,
   syncPlasadaItemChange,
   syncUnpaidPlasadaToPending,
@@ -12,18 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import dayjs from "dayjs";
 import { FaPlus } from "react-icons/fa";
-import { filterObject } from "@/lib/utils";
+import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 import { IoWarning } from "react-icons/io5";
 import Payment from "../payment";
-
-const computePlasadaAmount = (paradaValue: string) => {
-  const trimmed = paradaValue.trim();
-  if (!trimmed) return "";
-  const parsed = Number.parseFloat(trimmed);
-  if (!Number.isFinite(parsed) || parsed <= 0) return "";
-  return String(Math.round(parsed * 0.09090909090909 * 100) / 100);
-};
 
 export default function PlasadaList() {
   const [otherOrders, setOtherOrders] = React.useState<TOutList>([]);
@@ -56,7 +49,7 @@ export default function PlasadaList() {
     propertyName: "date",
   });
 
-  const totalAmount = filtered?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+  const totalAmount = getTotalAmount(filtered);
 
   React.useEffect(() => {
     if (!hasLoadedRef.current) return;
@@ -410,7 +403,7 @@ export default function PlasadaList() {
             <div className='flex flex-col gap-0.5 font-semibold'>
               <div className='w-40'>Total Plasada</div>
               <div className='text-green-500 text-2xl font-bold'>
-                {totalAmount > 0 ? `PHP ${`${totalAmount}`}.00` : "PHP 0.00"}
+                {convertCurrency(totalAmount)}
               </div>
             </div>
           </>

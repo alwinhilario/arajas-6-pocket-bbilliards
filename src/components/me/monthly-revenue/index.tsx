@@ -2,7 +2,7 @@ import React from "react";
 import dayjs from "dayjs";
 import { Card } from "@/components/ui/card";
 import storage, { onStorageChange } from "@/lib/localforage";
-import { convertCurrency, filterObject } from "@/lib/utils";
+import { convertCurrency, createDateFilter, parseAmount, roundToCentavos } from "@/lib/utils";
 import {
   TBaleList,
   TLockerList,
@@ -38,12 +38,12 @@ type MonthBreakdown = {
 type RegularIncomeEvent = {
   date: string;
   timestamp: number;
-  type: "Table rates" | "Orders" | "Plasada" | `Pending payment - ${string}`;
+  type: "Table rates" | "Orders" | "Plasada" | "Utang payment" | "Locker" | `Pending payment - ${string}`;
   description: string;
   amount: number;
 };
 
-const getAmount = (amount: string | number | undefined) => Number.parseInt(String(amount || "0"), 10) || 0;
+const getAmount = (amount: string | number | undefined) => parseAmount(amount);
 const getPreciseTimestamp = (date: string, id?: string) => {
   const parsedDate = dayjs(date);
   if (!parsedDate.isValid()) return Number.NaN;
@@ -63,7 +63,7 @@ const getPreciseTimestamp = (date: string, id?: string) => {
   return parsedDate.valueOf();
 };
 const sumAmounts = (items: Array<{ amount?: string | number }>) =>
-  items.reduce((total, item) => total + getAmount(item.amount), 0);
+  roundToCentavos(items.reduce((total, item) => total + getAmount(item.amount), 0));
 const getMonthTotals = (month: MonthBreakdown) => {
   const paidPendingPaymentIds = new Set(month.paidPendingPaymentIds);
   const paidPendingPlasada = month.filteredPaidPendingPayments.filter((payment) => payment.is_plasada);
@@ -114,6 +114,55 @@ const readStorageList = async <T,>(key: string): Promise<T[]> => {
     return [];
   }
   return value.filter((item) => item !== null && typeof item === "object") as T[];
+};
+
+/** The month at a glance. Pending payments stand apart: they are not income until they are paid, nor an expense. */
+const AuditSummary = ({ month }: { month: MonthBreakdown }) => {
+  const { totalIncome, totalPendingPayments } = getMonthTotals(month);
+  const totalOut = sumAmounts([...month.filteredExpenses, ...month.filteredBale, ...month.filteredUtang]);
+  const pending = [...month.filteredPendingPayments].reverse();
+
+  return (
+    <div className='space-y-3'>
+      <div className='grid grid-cols-3 gap-3 rounded-lg border p-3'>
+        <div>
+          <div className='text-sm'>Income received</div>
+          <div className='text-lg font-bold text-green-600'>+{convertCurrency(totalIncome + totalOut, false)}</div>
+        </div>
+        <div>
+          <div className='text-sm'>Expenses, bale and utang</div>
+          <div className='text-lg font-bold text-red-500'>-{convertCurrency(totalOut, false)}</div>
+        </div>
+        <div>
+          <div className='text-sm'>Balance</div>
+          <div className='text-lg font-bold'>{convertCurrency(totalIncome)}</div>
+        </div>
+      </div>
+      {pending.length > 0 && (
+        <details className='rounded-lg border border-amber-300 bg-amber-50 p-3'>
+          <summary className='cursor-pointer font-semibold'>
+            Pending, not yet received: {convertCurrency(totalPendingPayments)} ({pending.length})
+          </summary>
+          <p className='pt-1 text-sm text-muted-foreground'>
+            Not in the balance. Each one is added as income on the day it is paid.
+          </p>
+          <ul className='max-h-60 divide-y divide-amber-200 overflow-auto pt-2'>
+            {pending.map((payment) => (
+              <li key={payment.id} className='flex gap-3 py-2'>
+                <span className='w-40 shrink-0'>{dayjs(payment.date).format("MMM D, YYYY h:mm A")}</span>
+                <span className='flex-1'>
+                  {payment.is_plasada
+                    ? `Plasada ${payment.remarks || ""}`
+                    : [payment.name, payment.is_table ? "" : payment.item].filter(Boolean).join(" - ") || "Pending"}
+                </span>
+                <span className='font-semibold'>{convertCurrency(getAmount(payment.amount))}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
 };
 
 export default function MonthlyRevenue() {
@@ -171,9 +220,51 @@ export default function MonthlyRevenue() {
         if (deduction <= 0) return record;
         return {
           ...record,
-          amount: String(Math.max(0, getAmount(record.amount) - deduction)),
+          amount: String(roundToCentavos(Math.max(0, getAmount(record.amount) - deduction))),
         };
       });
+      const getOrders = createDateFilter(
+        orders?.filter((x) => x?.mop && x?.mop?.length > 0),
+        "date",
+      );
+      const getBale = createDateFilter(
+        bale,
+        "date",
+      );
+      const getUtang = createDateFilter(
+        utang,
+        "date",
+      );
+      const getUtangPayments = createDateFilter(
+        utang.filter((record) => Boolean(record.paidAt)),
+        "paidAt",
+      );
+      const getExpenses = createDateFilter(
+        expenses.filter((expense) => getAmount(expense?.amount) > 0),
+        "date",
+      );
+      const getTableHistory = createDateFilter(
+        adjustedTableHistory.filter((record) => record?.status === "Timed out"),
+        "in",
+      );
+      const getPendingPayments = createDateFilter(
+        unpaidPendingPayments,
+        "date",
+      );
+      const getPlasada = createDateFilter(
+        plasada.filter(
+            (record) => typeof record?.mop !== "string" || record.mop.trim().length > 0,
+          ),
+        "date",
+      );
+      const getPaidPendingPayments = createDateFilter(
+        paidPendingPayments,
+        "paidAt",
+      );
+      const getLockerPayments = createDateFilter(
+        lockerPayments,
+        "date",
+      );
       const months: MonthBreakdown[] = [];
 
       let month = startDate.startOf("month");
@@ -182,68 +273,17 @@ export default function MonthlyRevenue() {
         const from = month.startOf("month");
         const to = month.isSame(now, "month") ? now : month.endOf("month");
 
-        const filteredOrders = filterObject({
-          object: orders?.filter((x) => x?.mop && x?.mop?.length > 0),
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
-        const filteredBale = filterObject({
-          object: bale,
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
-        const filteredUtang = filterObject({
-          object: utang,
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
-        const filteredUtangPayments = filterObject({
-          object: utang.filter((record) => Boolean(record.paidAt)),
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "paidAt",
-        });
-        const filteredExpenses = filterObject({
-          object: expenses.filter((expense) => Number.parseInt(expense?.amount || "0", 10) > 0),
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
-        const filteredTableHistory = filterObject({
-          object: adjustedTableHistory.filter((record) => record?.status === "Timed out"),
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "in",
-        });
-        const filteredPendingPayments = filterObject({
-          object: unpaidPendingPayments,
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
-        const filteredPlasada = filterObject({
-          object: plasada.filter(
-            (record) => typeof record?.mop !== "string" || record.mop.trim().length > 0,
-          ),
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
-        const filteredPaidPendingPayments = filterObject({
-          object: paidPendingPayments,
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "paidAt",
-        });
-        const filteredLockerPayments = filterObject({
-          object: lockerPayments,
-          filter_from: from.toDate(),
-          filter_to: to.toDate(),
-          propertyName: "date",
-        });
+        // A month ends at its last second (or "now"), so that second still belongs to it.
+        const filteredOrders = getOrders(from, to, true);
+        const filteredBale = getBale(from, to, true);
+        const filteredUtang = getUtang(from, to, true);
+        const filteredUtangPayments = getUtangPayments(from, to, true);
+        const filteredExpenses = getExpenses(from, to, true);
+        const filteredTableHistory = getTableHistory(from, to, true);
+        const filteredPendingPayments = getPendingPayments(from, to, true);
+        const filteredPlasada = getPlasada(from, to, true);
+        const filteredPaidPendingPayments = getPaidPendingPayments(from, to, true);
+        const filteredLockerPayments = getLockerPayments(from, to, true);
 
         months.push({
           label: month.format("MMMM YYYY"),
@@ -330,6 +370,30 @@ export default function MonthlyRevenue() {
           description: record.label || "Plasada",
           amount: getAmount(record.amount),
         })),
+      ...selectedMonth.filteredUtangPayments.map((utang) => {
+        const date = utang.paidAt || utang.date;
+        return {
+          date,
+          timestamp: getPreciseTimestamp(date, utang.id),
+          type: "Utang payment" as const,
+          description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang payment",
+          amount: getAmount(utang.paidAmount ?? utang.amount),
+        };
+      }),
+      ...selectedMonth.filteredLockerPayments.map((locker) => ({
+        date: locker.date,
+        timestamp: getPreciseTimestamp(locker.date, locker.id),
+        type: "Locker" as const,
+        description: [
+          locker.lockerNo ? `Locker #${locker.lockerNo.replace(/^#/, "")}` : "",
+          locker.userName,
+          `${locker.months} ${locker.months === 1 ? "mo" : "mos"}`,
+          locker.remarks,
+        ]
+          .filter(Boolean)
+          .join(" - "),
+        amount: getAmount(locker.amount),
+      })),
     ]
       .filter((event) => Number.isFinite(event.timestamp))
       .sort((first, second) => first.timestamp - second.timestamp);
@@ -346,7 +410,6 @@ export default function MonthlyRevenue() {
         description: expense.label || expense.remarks || "Expense",
         amount: getAmount(expense.amount),
         key: `expense-${expense.date}-${index}`,
-        isIncome: false,
       })),
       ...selectedMonth.filteredBale.map((bale) => ({
         type: "Bale" as const,
@@ -355,7 +418,6 @@ export default function MonthlyRevenue() {
         description: [bale.name, bale.remarks].filter(Boolean).join(" - ") || "Bale",
         amount: getAmount(bale.amount),
         key: `bale-${bale.id}`,
-        isIncome: false,
       })),
       ...selectedMonth.filteredUtang.map((utang) => ({
         type: "Utang" as const,
@@ -364,36 +426,6 @@ export default function MonthlyRevenue() {
         description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang",
         amount: getAmount(utang.amount),
         key: `utang-${utang.id}`,
-        isIncome: false,
-      })),
-      ...selectedMonth.filteredUtangPayments.map((utang) => {
-        const paymentDate = utang.paidAt || utang.date;
-        return {
-          type: "Utang Income" as const,
-          date: paymentDate,
-          timestamp: getPreciseTimestamp(paymentDate, utang.id),
-          description: [utang.name, utang.remarks].filter(Boolean).join(" - ") || "Utang payment",
-          amount: getAmount(utang.paidAmount ?? utang.amount),
-          key: `utang-income-${utang.id}`,
-          isIncome: true,
-        };
-      }),
-      ...selectedMonth.filteredLockerPayments.map((locker) => ({
-        type: "Locker Income" as const,
-        date: locker.date,
-        timestamp: getPreciseTimestamp(locker.date, locker.id),
-        description:
-          [
-            locker.lockerNo ? `Locker #${locker.lockerNo}` : "",
-            locker.userName,
-            `${locker.months} ${locker.months === 1 ? "mo" : "mos"}`,
-            locker.remarks,
-          ]
-            .filter(Boolean)
-            .join(" - ") || "Locker payment",
-        amount: getAmount(locker.amount),
-        key: `locker-income-${locker.id}`,
-        isIncome: true,
       })),
     ]
       .filter((item) => Number.isFinite(item.timestamp))
@@ -420,7 +452,7 @@ export default function MonthlyRevenue() {
         const totalIncomeBefore = auditEvents.reduce((total, event) => total + event.amount, 0);
         const previousBalance = runningBalance;
         const prevDate = previousDate;
-        runningBalance += totalIncomeBefore + (item.isIncome ? item.amount : -item.amount);
+        runningBalance += totalIncomeBefore - item.amount;
         previousDate = item.date;
 
         return {
@@ -568,7 +600,7 @@ export default function MonthlyRevenue() {
                   .
                 </>
               ) : (
-                "Select an entry to view income and pending-payment changes since the previous audit entry."
+                "Money that went out: expenses, bale and utang. View details shows the income received before each one."
               )}
             </DialogDescription>
           </DialogHeader>
@@ -585,14 +617,12 @@ export default function MonthlyRevenue() {
                         {selectedAuditItem.type}{" "}
                         <span
                           className={`font-semibold ${
-                            selectedAuditItem.isIncome
-                              ? "text-green-600"
-                              : selectedAuditItem.type === "Bale" || selectedAuditItem.type === "Utang"
+                            selectedAuditItem.type === "Bale" || selectedAuditItem.type === "Utang"
                                 ? "text-blue-500"
                                 : "text-red-500"
                           }`}
                         >
-                          {selectedAuditItem.isIncome ? "+" : "-"}
+                          -
                           {convertCurrency(selectedAuditItem.amount)}
                         </span>
                       </div>
@@ -652,7 +682,7 @@ export default function MonthlyRevenue() {
                         ) : (
                           <TableRow>
                             <TableCell colSpan={5} className='py-8 text-center text-muted-foreground'>
-                              No income or pending-payment records before this entry.
+                              No income received before this entry.
                             </TableCell>
                           </TableRow>
                         )}
@@ -662,6 +692,7 @@ export default function MonthlyRevenue() {
                 </>
               ) : (
                 <>
+                  <AuditSummary month={selectedMonth} />
                   <div className='max-h-[55vh] overflow-auto'>
                     <Table>
                       <TableHeader className='sticky top-0 bg-gray-100/95'>
@@ -687,9 +718,7 @@ export default function MonthlyRevenue() {
                                   className={
                                     item.type === "Bale" || item.type === "Utang"
                                       ? "text-blue-500"
-                                      : item.isIncome
-                                        ? "text-green-600"
-                                        : ""
+                                      : ""
                                   }
                                 >
                                   {item.type}
@@ -704,12 +733,10 @@ export default function MonthlyRevenue() {
                                   className={`text-right font-medium ${
                                     item.type === "Bale" || item.type === "Utang"
                                       ? "text-blue-500"
-                                      : item.isIncome
-                                        ? "text-green-600"
-                                        : "text-red-500"
+                                      : "text-red-500"
                                   }`}
                                 >
-                                  {item.isIncome ? "+" : "-"}
+                                  -
                                   {convertCurrency(item.amount, false)}
                                 </TableCell>
                                 <TableCell className='text-right font-semibold text-green-500'>
@@ -728,7 +755,7 @@ export default function MonthlyRevenue() {
                         ) : (
                           <TableRow>
                             <TableCell colSpan={7} className='py-8 text-center text-muted-foreground'>
-                              No expense, bale, utang, or locker entries for this month.
+                              No expense, bale or utang entries for this month.
                             </TableCell>
                           </TableRow>
                         )}

@@ -1,16 +1,17 @@
 import React from "react";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
-import { TOtherOrdersOpts, TTableOpts, TTableOptsData } from "../tables/types";
+import storage, { onStorageChange } from "@/lib/localforage";
+import { TTableOpts, TTableOptsData } from "../tables/types";
 import { Badge } from "@/components/ui/badge";
-import { filterObject } from "@/lib/utils";
+import { convertCurrency, filterObject, parseAmount } from "@/lib/utils";
+import { saveTimedOutTable } from "@/lib/table-pending";
 import { SESSION_CONTEXT } from "@/app/provider";
 import dayjs from "dayjs";
 import { Button } from "@/components/ui/button";
 import { IoWarning } from "react-icons/io5";
 import TableEdit from "../tables/table-edit";
-import { formatPendingRemarksWithMemberName, getTableMembershipRewards } from "@/lib/membership-rewards";
+import { getTableMembershipRewards } from "@/lib/membership-rewards";
 
 export default function AllTableList() {
   const [tables, setTables] = React.useState<TTableOpts>([]);
@@ -160,56 +161,7 @@ const TableData = ({ user }) => {
             currentTable={currentTable}
             withPayment
             onConfirm={async (data) => {
-              const allListTable = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
-
-              await storage.setItem(
-                "all_tables_list",
-                allListTable?.map((item) => {
-                  if (data?.id === item?.id) {
-                    return {
-                      ...item,
-                      ...data,
-                      updated_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
-                    };
-                  }
-
-                  return item;
-                }),
-              );
-
-              const totalDue = Number.parseInt(data?.amount || "0", 10) || 0;
-              const mopTotalAmount =
-                data?.mop?.reduce(
-                  (acc, mopItem) => acc + (Number.parseInt(mopItem?.amount || "0", 10) || 0),
-                  0,
-                ) || 0;
-              const remainingDue = Math.max(0, totalDue - mopTotalAmount);
-
-              await updateStorageItem<TOtherOrdersOpts>(
-                "pending_payment",
-                (pendingPayments) => {
-                  const hasPending = pendingPayments.some((payment) => payment.id === data?.id);
-                  if (!hasPending) return pendingPayments;
-                  if (remainingDue <= 0) {
-                    return pendingPayments.filter((payment) => payment.id !== data?.id);
-                  }
-                  return pendingPayments.map((payment) =>
-                    payment.id === data?.id
-                      ? {
-                          ...payment,
-                          amount: String(remainingDue),
-                          date: data?.out || payment.date,
-                          remarks: formatPendingRemarksWithMemberName(
-                            data?.remarks,
-                            data?.membership_user_name,
-                          ),
-                        }
-                      : payment,
-                  );
-                },
-                [],
-              );
-
+              await saveTimedOutTable(user, data);
               setIsOpen(!isOpen);
             }}
           />
@@ -218,7 +170,7 @@ const TableData = ({ user }) => {
       </TableCell>
       <TableCell>
         <div className=''>
-          {dayjs(user.out)?.isValid() ? dayjs(user.out).format("MMM DD, YYYY - hh:mm A") : "--"}
+          {dayjs(user.in)?.isValid() ? dayjs(user.in).format("MMM DD, YYYY - hh:mm A") : "--"}
         </div>
       </TableCell>
       <TableCell>
@@ -229,12 +181,12 @@ const TableData = ({ user }) => {
 
       <TableCell className='capitalize break-all'>
         <div className=''>
-          {user.mop?.some((x) => parseInt(x?.amount || "0") > 0)
-            ? user?.mop?.map((y) => `${y?.label} (PHP ${y?.amount}.00)`)?.join("/")
+          {user.mop?.some((x) => parseAmount(x?.amount) > 0)
+            ? user?.mop?.map((y) => `${y?.label} (${convertCurrency(parseAmount(y?.amount))})`)?.join("/")
             : "--"}
         </div>
       </TableCell>
-      <TableCell>{user.amount?.length > 0 ? `PHP ${user.amount}.00` : "--"}</TableCell>
+      <TableCell>{user.amount?.length > 0 ? convertCurrency(parseAmount(user.amount)) : "--"}</TableCell>
       <TableCell>
         <div className=''>
           {{

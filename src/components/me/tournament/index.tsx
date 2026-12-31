@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { FaPlus, FaTrash } from "react-icons/fa";
-import { MdEdit, MdEmojiEvents, MdRefresh, MdShuffle, MdSwapHoriz } from "react-icons/md";
+import dayjs from "dayjs";
+import { MdEdit, MdEmojiEvents, MdExpandMore, MdPersonAdd, MdRefresh, MdShuffle } from "react-icons/md";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -14,14 +14,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
 import { HiOutlineSwitchHorizontal } from "react-icons/hi";
 import { HiMiniTrophy } from "react-icons/hi2";
 
 const STORAGE_KEY = "tournament";
 const AUDIT_STORAGE_KEY = "tournament-audits";
-const BRACKET_SIZE = 16;
-const FIRST_ROUND_MATCHES = BRACKET_SIZE / 2;
+/** Player counts that fill a whole bracket: 4 x 4, 8 x 8 or 16 x 16. Others ask before saving. */
+const LIST_SIZES = [8, 16, 32];
+const ROW_HEIGHT = 36;
+const getRoundName = (matchCount: number) =>
+  ({ 4: "Quarterfinals", 2: "Semifinals", 1: "Final" })[matchCount] || `Round of ${matchCount * 2}`;
 
 type TournamentPlayer = {
   id: string;
@@ -63,19 +67,50 @@ const shuffle = <T,>(items: T[]) => {
   return result;
 };
 
-const pickSpacedIndexes = (indexes: number[], count: number) => {
-  if (count <= 0) return [];
-  if (count === 1) return [indexes[Math.floor((indexes.length - 1) / 2)]];
-  return Array.from(
-    { length: count },
-    (_, index) => indexes[Math.round((index * (indexes.length - 1)) / (count - 1))],
-  );
+/** The smallest bracket that fits: 8 players make 4 x 4, 16 make 8 x 8, 32 make 16 x 16. */
+const getBracketSize = (playerCount: number) => {
+  let size = 2;
+  while (size < playerCount) size *= 2;
+  return size;
 };
+
+const describeBracket = (size: number) => `${size / 2} x ${size / 2}`;
+
+/** The order matches are filled in, so players are spread evenly over both sides. */
+const getMatchOrder = (matchCount: number) => {
+  // [0, 2, 1, 3] for four matches: the list alternates between the two sides.
+  return Array.from({ length: matchCount }, (_, index) => {
+    let reversed = 0;
+    for (let bit = 1, rest = index; bit < matchCount; bit *= 2, rest = Math.floor(rest / 2)) {
+      reversed = reversed * 2 + (rest % 2);
+    }
+    return reversed;
+  });
+};
+
+const drawFirstRound = (players: TournamentPlayer[]): TournamentMatch[] => {
+  const ids = shuffle(players.map((player) => player.id));
+  const matchCount = getBracketSize(ids.length) / 2;
+  const matches: TournamentMatch[] = Array.from({ length: matchCount }, () => ({
+    players: [null, null],
+    winnerId: null,
+    started: false,
+  }));
+  // One player per match first, then the second seats, so nobody without an opponent faces another bye.
+  const order = getMatchOrder(matchCount);
+  ids.forEach((id, index) => {
+    matches[order[index % matchCount]].players[index < matchCount ? 0 : 1] = id;
+  });
+  return matches;
+};
+
+const isEmptyRound = (round: TournamentMatch[]) =>
+  round.every((match) => match.players.every((playerId) => !playerId));
 
 const getMatchWinner = (
   players: [string | null, string | null],
   savedWinner: string | null,
-  autoAdvance = true,
+  autoAdvance: boolean,
 ) => {
   const entrants = players.filter((playerId): playerId is string => playerId !== null);
   if (autoAdvance && entrants.length === 1) return entrants[0];
@@ -95,113 +130,195 @@ const sameMatchPlayers = (
 const isMatchStarted = (saved: TournamentMatch | undefined, players: [string | null, string | null]) =>
   sameMatchPlayers(saved?.players, players) && Boolean(saved?.started);
 
-const buildRounds = (players: TournamentPlayer[], savedRounds: TournamentMatch[][]): TournamentMatch[][] => {
-  if (!savedRounds[0]) return [];
+const buildRounds = (players: TournamentPlayer[], allRounds: TournamentMatch[][]): TournamentMatch[][] => {
+  // Small draws used to be saved with an empty round of 16 in front.
+  const firstRoundIndex = allRounds.findIndex((round) => !isEmptyRound(round));
+  if (firstRoundIndex < 0 || players.length === 0) return [];
 
+  const savedRounds = allRounds.slice(firstRoundIndex);
   const playerIds = new Set(players.map((player) => player.id));
   const rounds: TournamentMatch[][] = [];
-  let currentMatches = savedRounds[0].map((match, index) => {
+  let matches = savedRounds[0].map((match): TournamentMatch => {
     const matchPlayers = match.players.map((id) => (id && playerIds.has(id) ? id : null)) as [
       string | null,
       string | null,
     ];
-    const savedWinner = match.winnerId && playerIds.has(match.winnerId) ? match.winnerId : null;
     return {
       players: matchPlayers,
-      winnerId: getMatchWinner(matchPlayers, savedWinner),
+      winnerId: getMatchWinner(matchPlayers, match.winnerId, true),
       started: isMatchStarted(match, matchPlayers),
-      index,
     };
   });
+  // Whether anyone can still come out of each match. A player facing an empty branch gets a bye.
+  let hasEntrants = matches.map((match) => match.players.some(Boolean));
 
-  let roundIndex = 0;
-  while (currentMatches.length > 0) {
-    rounds.push(
-      currentMatches.map(({ players: matchPlayers, winnerId, started }) => ({
+  rounds.push(matches);
+  while (matches.length > 1) {
+    const previous = matches;
+    const previousHasEntrants = hasEntrants;
+    const savedRound = savedRounds[rounds.length];
+    matches = Array.from({ length: previous.length / 2 }, (_, index): TournamentMatch => {
+      const matchPlayers: [string | null, string | null] = [
+        previous[index * 2].winnerId,
+        previous[index * 2 + 1].winnerId,
+      ];
+      const saved = savedRound?.[index];
+      // A saved result only counts while the same two players are still facing each other.
+      const savedWinner = sameMatchPlayers(saved?.players, matchPlayers) ? saved?.winnerId || null : null;
+      const hasBye = previousHasEntrants[index * 2] !== previousHasEntrants[index * 2 + 1];
+      return {
         players: matchPlayers,
-        winnerId,
-        started: Boolean(started),
-      })),
+        winnerId: getMatchWinner(matchPlayers, savedWinner, hasBye),
+        started: isMatchStarted(saved, matchPlayers),
+      };
+    });
+    hasEntrants = matches.map(
+      (_, index) => previousHasEntrants[index * 2] || previousHasEntrants[index * 2 + 1],
     );
-    if (currentMatches.length === 1) break;
-
-    const nextMatches: TournamentMatch[] = [];
-    const useSeededNextRound =
-      roundIndex === 0 && currentMatches.every((match) => match.players.every((playerId) => !playerId));
-    for (let index = 0; index < currentMatches.length; index += 2) {
-      const seededMatch = savedRounds[roundIndex + 1]?.[index / 2];
-      const matchPlayers =
-        useSeededNextRound && seededMatch
-          ? (seededMatch.players.map((id) => (id && playerIds.has(id) ? id : null)) as [
-              string | null,
-              string | null,
-            ])
-          : ([currentMatches[index]?.winnerId || null, currentMatches[index + 1]?.winnerId || null] as [
-              string | null,
-              string | null,
-            ]);
-      const savedWinner = seededMatch?.winnerId || null;
-      nextMatches.push({
-        players: matchPlayers,
-        winnerId: getMatchWinner(matchPlayers, savedWinner, false),
-        started: Boolean(isMatchStarted(seededMatch, matchPlayers)),
-      });
-    }
-    currentMatches = nextMatches.map((match, index) => ({ ...match, index }));
-    roundIndex += 1;
+    rounds.push(matches);
   }
 
   return rounds;
 };
 
-const migrateEightPlayerDraw = (tournament: TournamentState): TournamentState => {
-  const firstRound = tournament.rounds[0];
-  if (
-    tournament.players.length !== 8 ||
-    !firstRound ||
-    firstRound.every((match) => match.players.every((playerId) => !playerId))
-  ) {
-    return tournament;
-  }
+const refreshRounds = (tournament: TournamentState): TournamentState => ({
+  ...tournament,
+  rounds: buildRounds(tournament.players, tournament.rounds),
+});
 
-  const playerIds = new Set(tournament.players.map((player) => player.id));
-  const savedQuarterfinals = tournament.rounds[1]?.slice(0, 4).map((match) => ({
-    players: match.players.map((id) => (id && playerIds.has(id) ? id : null)) as [
-      string | null,
-      string | null,
-    ],
-    winnerId: match.winnerId,
-    started: Boolean(match.started),
-  }));
-  const savedEntrants = savedQuarterfinals?.flatMap((match) => match.players.filter(Boolean)) || [];
-  const quarterfinals =
-    savedQuarterfinals?.length === 4 && new Set(savedEntrants).size === 8
-      ? savedQuarterfinals
-      : Array.from({ length: 4 }, (_, index) => ({
-          players: [
-            tournament.players[index * 2]?.id || null,
-            tournament.players[index * 2 + 1]?.id || null,
-          ] as [string | null, string | null],
-          winnerId: null,
-          started: false,
-        }));
-  const emptyRoundOf16 = Array.from({ length: FIRST_ROUND_MATCHES }, () => ({
-    players: [null, null] as [null, null],
-    winnerId: null,
-    started: false,
-  }));
+const playerToLine = (player: TournamentPlayer) => `${player.name} ${player.serye}`.trim();
 
-  return {
-    ...tournament,
-    rounds: buildRounds(tournament.players, [emptyRoundOf16, quarterfinals]),
-  };
+const getPlayerLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+/** "alwin 5.0" is the name "alwin" with serye "5.0". A line without a number is only a name. */
+const parsePlayerLine = (line: string) => {
+  const match = line.match(/^(.*?)[\s,]+(\d+(?:\.\d+)?)$/);
+  return match ? { name: match[1], serye: match[2] } : { name: line, serye: "" };
 };
+
+/**
+ * Turns the typed list into players. Lines are matched to the current players (same line, then same
+ * name, then whoever is left, in order) so a corrected line keeps its place in the bracket.
+ */
+const listToPlayers = (text: string, current: TournamentPlayer[]): TournamentPlayer[] => {
+  const lines = getPlayerLines(text);
+  const unused = [...current];
+  const result: (TournamentPlayer | null)[] = lines.map(() => null);
+  const matchLines = (
+    isMatch: (line: string, player: TournamentPlayer) => boolean,
+    toPlayer: (line: string, player: TournamentPlayer) => TournamentPlayer,
+  ) =>
+    lines.forEach((line, index) => {
+      if (result[index]) return;
+      const found = unused.findIndex((player) => isMatch(line, player));
+      if (found >= 0) result[index] = toPlayer(line, unused.splice(found, 1)[0]);
+    });
+  const withLine = (line: string, player: TournamentPlayer) => ({ ...player, ...parsePlayerLine(line) });
+
+  matchLines(
+    (line, player) => playerToLine(player) === line,
+    (_, player) => player,
+  );
+  matchLines(
+    (line, player) => parsePlayerLine(line).name.toLowerCase() === player.name.toLowerCase(),
+    withLine,
+  );
+  matchLines(() => true, withLine);
+  return lines.map((line, index) => result[index] || { id: makeId(), ...parsePlayerLine(line) });
+};
+
+/** One saved tournament: a short row that opens to show the results. */
+function AuditItem({ audit }: { audit: TournamentAudit }) {
+  const playerById = new Map(audit.players.map((player) => [player.id, player]));
+  const finalMatch = audit.rounds.at(-1)?.[0];
+  const runnerUp = playerById.get(finalMatch?.players.find((id) => id && id !== finalMatch.winnerId) || "");
+  // Byes are left out: only matches that were really played.
+  const rounds = audit.rounds
+    .map((round) => ({
+      name: getRoundName(round.length),
+      matches: round.filter((match) => match.players.every(Boolean)),
+    }))
+    .filter((round) => round.matches.length > 0);
+
+  return (
+    <details className='group'>
+      <summary className='flex cursor-pointer list-none items-center gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden'>
+        <MdEmojiEvents aria-hidden='true' className='size-6 shrink-0 text-amber-500' />
+        <div className='min-w-0 flex-1'>
+          <div className='truncate text-base font-bold capitalize'>
+            {audit.champion.name}{" "}
+            <span className='font-normal text-muted-foreground'>{audit.champion.serye}</span>
+          </div>
+          <div className='truncate text-sm text-muted-foreground'>
+            {runnerUp && (
+              <>
+                2nd: <span className='capitalize'>{runnerUp.name}</span> ·{" "}
+              </>
+            )}
+            {audit.players.length} players
+          </div>
+        </div>
+        <time className='shrink-0 text-sm text-muted-foreground' dateTime={audit.completedAt}>
+          {dayjs(audit.completedAt).format("MMM D, YYYY h:mm A")}
+        </time>
+        <MdExpandMore
+          aria-hidden='true'
+          className='size-6 shrink-0 text-muted-foreground group-open:rotate-180'
+        />
+      </summary>
+
+      <div className='space-y-4 border-t bg-gray-50 p-3'>
+        <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-5'>
+          {rounds.map((round) => (
+            <div key={round.name} className='space-y-2'>
+              <h4 className='font-bold'>{round.name}</h4>
+              {round.matches.map((match, index) => (
+                <div key={index} className='divide-y rounded border bg-white'>
+                  {match.players.map((playerId) => {
+                    const isWinner = playerId === match.winnerId;
+                    return (
+                      <div
+                        key={playerId}
+                        className={`flex items-center justify-between gap-2 px-2 py-1 capitalize ${
+                          isWinner ? "font-bold" : "text-muted-foreground"
+                        }`}
+                      >
+                        <span className='truncate'>{playerById.get(playerId || "")?.name}</span>
+                        {isWinner && (
+                          <span className='rounded bg-green-100 px-1.5 text-xs text-green-700'>Won</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div>
+          <h4 className='font-bold'>Players</h4>
+          <p className='capitalize'>
+            {audit.players
+              .map((player) => `${player.name} ${player.serye.trim() || "(no serye)"}`)
+              .join(", ")}
+          </p>
+        </div>
+      </div>
+    </details>
+  );
+}
 
 export default function Tournament() {
   const [tournament, setTournament] = React.useState<TournamentState>(EMPTY_TOURNAMENT);
-  const [name, setName] = React.useState("");
-  const [serye, setSerye] = React.useState("");
-  const playerNameInputRef = React.useRef<HTMLInputElement>(null);
+  // The text in the player list modal. null means the modal is closed.
+  const [isSavePromptOpen, setIsSavePromptOpen] = React.useState(false);
+  // The text stays while the dialogs close, so their wording does not change on the way out.
+  const [isListOpen, setIsListOpen] = React.useState(false);
+  const [listDraft, setListDraft] = React.useState("");
   const [editingSlot, setEditingSlot] = React.useState<string | null>(null);
   const [slotName, setSlotName] = React.useState("");
   const [tournamentAudits, setTournamentAudits] = React.useState<TournamentAudit[]>([]);
@@ -210,13 +327,18 @@ export default function Tournament() {
   const [isRandomizeDialogOpen, setIsRandomizeDialogOpen] = React.useState(false);
   const [switchingPlayerId, setSwitchingPlayerId] = React.useState<string | null>(null);
   const [switchTargetId, setSwitchTargetId] = React.useState("");
+  // The next player list, waiting for a yes because it takes players out of the bracket.
+  const [pendingPlayers, setPendingPlayers] = React.useState<TournamentPlayer[] | null>(null);
+  const [winnerChange, setWinnerChange] = React.useState<{
+    roundIndex: number;
+    matchIndex: number;
+    playerId: string;
+  } | null>(null);
 
   React.useEffect(() => {
     const loadTournament = async () => {
       const saved = (await storage.getItem<TournamentState>(STORAGE_KEY)) || EMPTY_TOURNAMENT;
-      const normalized = migrateEightPlayerDraw(saved);
-      if (normalized !== saved) await storage.setItem(STORAGE_KEY, normalized);
-      setTournament(normalized);
+      setTournament(refreshRounds(saved));
     };
     const loadAudits = async () => {
       setTournamentAudits((await storage.getItem<TournamentAudit[]>(AUDIT_STORAGE_KEY)) || []);
@@ -230,10 +352,7 @@ export default function Tournament() {
         return;
       }
       if (value && typeof value === "object" && "players" in value && "rounds" in value) {
-        const saved = value as TournamentState;
-        const normalized = migrateEightPlayerDraw(saved);
-        if (normalized !== saved) void storage.setItem(STORAGE_KEY, normalized);
-        setTournament(normalized);
+        setTournament(refreshRounds(value as TournamentState));
       } else {
         void loadTournament();
       }
@@ -246,18 +365,28 @@ export default function Tournament() {
   };
 
   const updateTournament = async (update: (current: TournamentState) => TournamentState) => {
-    const next = await updateStorageItem<TournamentState>(STORAGE_KEY, update, EMPTY_TOURNAMENT);
+    const next = await updateStorageItem<TournamentState>(
+      STORAGE_KEY,
+      (current) => update(refreshRounds(current)),
+      EMPTY_TOURNAMENT,
+    );
     setTournament(next);
   };
 
-  const addPlayer = async () => {
-    const playerName = name.trim();
-    if (!playerName || tournament.players.length >= BRACKET_SIZE) return;
-    const player = { id: makeId(), name: playerName, serye: serye.trim() };
-    await updateTournament((current) => ({ ...current, players: [...current.players, player] }));
-    setName("");
-    setSerye("");
-    playerNameInputRef.current?.focus();
+  const lineCount = getPlayerLines(listDraft).length;
+  const isFullBracket = lineCount === 0 || LIST_SIZES.includes(lineCount);
+  const hasProgress = tournament.rounds.some((round) =>
+    round.some((match) => match.players.every(Boolean) && (match.started || match.winnerId)),
+  );
+
+  const saveList = () => {
+    setIsSavePromptOpen(false);
+    setIsListOpen(false);
+    setEditingSlot(null);
+    void updateTournament((current) => {
+      const players = listToPlayers(listDraft, current.players);
+      return refreshRounds({ players, rounds: players.length > 1 ? [drawFirstRound(players)] : [] });
+    });
   };
 
   const updatePlayer = (playerId: string, changes: Partial<TournamentPlayer>) => {
@@ -267,74 +396,18 @@ export default function Tournament() {
     }));
   };
 
-  const removePlayer = (playerId: string) => {
-    void updateTournament((current) => {
-      if (!current.rounds[0]) {
-        return { ...current, players: current.players.filter((player) => player.id !== playerId) };
-      }
-      const firstRound = current.rounds[0].map((match) => ({
-        players: match.players.map((id) => (id === playerId ? null : id)) as [string | null, string | null],
-        winnerId: match.winnerId === playerId ? null : match.winnerId,
-        started: Boolean(match.started) && !match.players.includes(playerId),
-      }));
-      return {
-        ...current,
-        players: current.players.filter((player) => player.id !== playerId),
-        rounds: buildRounds(
-          current.players.filter((player) => player.id !== playerId),
-          [firstRound],
-        ),
-      };
-    });
-  };
+  const applyPlayers = (players: TournamentPlayer[]) =>
+    updateTournament((current) => refreshRounds({ players, rounds: current.rounds }));
 
   const randomizePlayers = async () => {
-    const entrants = shuffle(tournament.players);
-    const isQuarterfinalDraw = entrants.length === 8;
-    const activeMatchCount = Math.ceil(entrants.length / 2);
-    const leftMatchIndexes = pickSpacedIndexes([0, 1, 2, 3], Math.ceil(activeMatchCount / 2));
-    const rightMatchIndexes = pickSpacedIndexes([7, 6, 5, 4], Math.floor(activeMatchCount / 2));
-    const activeMatchIndexes = [...leftMatchIndexes, ...rightMatchIndexes];
-    const firstRound = Array.from({ length: FIRST_ROUND_MATCHES }, (_, matchIndex) => {
-      if (isQuarterfinalDraw) {
-        return { players: [null, null] as [null, null], winnerId: null, started: false };
-      }
-      const activeIndex = activeMatchIndexes.indexOf(matchIndex);
-      return {
-        players:
-          activeIndex < 0
-            ? ([null, null] as [null, null])
-            : ([entrants[activeIndex * 2]?.id || null, entrants[activeIndex * 2 + 1]?.id || null] as [
-                string | null,
-                string | null,
-              ]),
-        winnerId: null,
-        started: false,
-      };
-    });
-    const quarterfinals = isQuarterfinalDraw
-      ? Array.from({ length: 4 }, (_, matchIndex) => ({
-          players: [entrants[matchIndex * 2]?.id || null, entrants[matchIndex * 2 + 1]?.id || null] as [
-            string | null,
-            string | null,
-          ],
-          winnerId: null,
-          started: false,
-        }))
-      : null;
-    await saveTournament({
-      ...tournament,
-      rounds: buildRounds(tournament.players, quarterfinals ? [firstRound, quarterfinals] : [firstRound]),
-    });
+    await updateTournament((current) =>
+      refreshRounds({ players: current.players, rounds: [drawFirstRound(current.players)] }),
+    );
   };
 
   const switchBracketPlayers = async (firstPlayerId: string, secondPlayerId: string) => {
     await updateTournament((current) => {
-      const openingRoundIsEmpty = Boolean(
-        current.rounds[0]?.every((match) => match.players.every((playerId) => !playerId)),
-      );
-      const seededRoundIndex = current.players.length === 8 && openingRoundIsEmpty ? 1 : 0;
-      const seededRound = current.rounds[seededRoundIndex]?.map((match) => ({
+      const seededRound = current.rounds[0]?.map((match) => ({
         players: [...match.players] as [string | null, string | null],
         winnerId: null,
         started: Boolean(match.started),
@@ -358,15 +431,14 @@ export default function Tournament() {
       seededRound[firstPosition.matchIndex].started = false;
       seededRound[secondPosition.matchIndex].started = false;
 
-      const savedRounds = seededRoundIndex === 1 ? [current.rounds[0] || [], seededRound] : [seededRound];
-      return { ...current, rounds: buildRounds(current.players, savedRounds) };
+      return { ...current, rounds: buildRounds(current.players, [seededRound]) };
     });
     setSwitchingPlayerId(null);
     setSwitchTargetId("");
   };
 
   const auditAndRefresh = async () => {
-    const winnerId = tournament.rounds[3]?.[0]?.winnerId;
+    const winnerId = tournament.rounds.at(-1)?.[0]?.winnerId;
     const champion = tournament.players.find((player) => player.id === winnerId);
     if (!champion || isAuditing) return;
 
@@ -424,13 +496,6 @@ export default function Tournament() {
         winnerId: match.winnerId === playerId ? null : playerId,
         started: true,
       };
-      for (let nextRound = roundIndex + 1; nextRound < currentRounds.length; nextRound += 1) {
-        currentRounds[nextRound] = currentRounds[nextRound].map((nextMatch) => ({
-          ...nextMatch,
-          winnerId: null,
-          started: false,
-        }));
-      }
       return { ...current, rounds: buildRounds(current.players, currentRounds) };
     });
   };
@@ -464,81 +529,216 @@ export default function Tournament() {
     playerId: string | null,
   ) => {
     const nextName = slotName.trim();
-    if (roundIndex > 0 && playerId && nextName) {
-      updatePlayer(playerId, { name: nextName });
-      setEditingSlot(null);
+    setEditingSlot(null);
+    if (playerId) {
+      if (nextName) updatePlayer(playerId, { name: nextName });
+      else setPendingPlayers(tournament.players.filter((player) => player.id !== playerId));
       return;
     }
+    if (!nextName || roundIndex > 0) return;
 
-    if (roundIndex === 0) {
-      await updateTournament((current) => {
-        const firstRound = current.rounds[0]?.map((match) => ({
-          players: [...match.players] as [string | null, string | null],
-          winnerId: match.winnerId,
-          started: Boolean(match.started),
-        }));
-        if (!firstRound) return current;
-        const previousId = firstRound[matchIndex].players[playerIndex];
-        const trimmedName = slotName.trim();
-        let players = [...current.players];
-        let nextId = previousId;
-
-        if (trimmedName && previousId) {
-          players = players.map((player) =>
-            player.id === previousId ? { ...player, name: trimmedName } : player,
-          );
-        } else if (trimmedName && !previousId && players.length < BRACKET_SIZE) {
-          const created = { id: makeId(), name: trimmedName, serye: "" };
-          players.push(created);
-          nextId = created.id;
-        } else if (!trimmedName && previousId) {
-          players = players.filter((player) => player.id !== previousId);
-          nextId = null;
-        }
-
-        firstRound[matchIndex].players[playerIndex] = nextId;
-        if (
-          firstRound[matchIndex].winnerId &&
-          !firstRound[matchIndex].players.includes(firstRound[matchIndex].winnerId)
-        ) {
-          firstRound[matchIndex].winnerId = null;
-        }
-        return { players, rounds: buildRounds(players, [firstRound]) };
-      });
-    }
-    setEditingSlot(null);
+    await updateTournament((current) => {
+      const seedRound = current.rounds[roundIndex];
+      if (!seedRound || seedRound[matchIndex].players[playerIndex]) return current;
+      const seatedIds = new Set(seedRound.flatMap((match) => match.players));
+      const waiting = current.players.find(
+        (player) => !seatedIds.has(player.id) && player.name.toLowerCase() === nextName.toLowerCase(),
+      );
+      const entrant = waiting || { id: makeId(), name: nextName, serye: "" };
+      const rounds = current.rounds.map((round, index) =>
+        index !== roundIndex
+          ? round
+          : round.map((match, position) => {
+              if (position !== matchIndex) return match;
+              const players = [...match.players] as [string | null, string | null];
+              players[playerIndex] = entrant.id;
+              return { players, winnerId: null, started: false };
+            }),
+      );
+      return refreshRounds({ players: waiting ? current.players : [...current.players, entrant], rounds });
+    });
   };
 
   const playerById = React.useMemo(
     () => new Map(tournament.players.map((player) => [player.id, player])),
     [tournament.players],
   );
-  const openingRoundIsEmpty = Boolean(
-    tournament.rounds[0]?.every((match) => match.players.every((playerId) => !playerId)),
-  );
-  const quarterfinalDraw = tournament.players.length === 8 && openingRoundIsEmpty;
-  const leftSideMatches = quarterfinalDraw
-    ? tournament.rounds[1]?.slice(0, 2)
-    : tournament.rounds[0]?.slice(0, FIRST_ROUND_MATCHES / 2);
-  const rightSideMatches = quarterfinalDraw
-    ? tournament.rounds[1]?.slice(2, 4)
-    : tournament.rounds[0]?.slice(FIRST_ROUND_MATCHES / 2);
-  const leftSideCount =
-    leftSideMatches?.reduce((total, match) => total + match.players.filter(Boolean).length, 0) || 0;
-  const rightSideCount =
-    rightSideMatches?.reduce((total, match) => total + match.players.filter(Boolean).length, 0) || 0;
-  const championId = tournament.rounds[3]?.[0]?.winnerId;
+  const seatedIds = new Set(tournament.rounds[0]?.flatMap((match) => match.players));
+  const waitingPlayers = tournament.rounds.length
+    ? tournament.players.filter((player) => !seatedIds.has(player.id))
+    : [];
+  const removedPlayers = pendingPlayers
+    ? tournament.players.filter((player) => !pendingPlayers.some(({ id }) => id === player.id))
+    : [];
+  const changingMatch = winnerChange && tournament.rounds[winnerChange.roundIndex]?.[winnerChange.matchIndex];
+  const currentWinner = playerById.get(changingMatch?.winnerId || "");
+  const nextWinner = playerById.get(winnerChange?.playerId || "");
+  const roundCount = tournament.rounds.length;
+  const lastRoundIndex = roundCount - 1;
+  const firstRoundMatches = tournament.rounds[0]?.length || 0;
+  const countPlayers = (matches: TournamentMatch[]) =>
+    matches.reduce((total, match) => total + match.players.filter(Boolean).length, 0);
+  const leftSideCount = countPlayers(tournament.rounds[0]?.slice(0, firstRoundMatches / 2) || []);
+  const rightSideCount = countPlayers(tournament.rounds[0]?.slice(firstRoundMatches / 2) || []);
+  const championId = tournament.rounds.at(-1)?.[0]?.winnerId;
   const canArchiveTournament = Boolean(tournament.players.find((player) => player.id === championId));
   const switchingPlayer = tournament.players.find((player) => player.id === switchingPlayerId);
-  const openingSeedRoundIndex = quarterfinalDraw ? 1 : 0;
-  const switchOptions = (tournament.rounds[openingSeedRoundIndex] || [])
+  const switchOptions = (tournament.rounds[0] || [])
     .flatMap((match) => match.players)
     .filter((playerId): playerId is string => Boolean(playerId && playerId !== switchingPlayerId))
     .map((playerId) => playerById.get(playerId))
     .filter((player): player is TournamentPlayer => Boolean(player));
 
+  // Both sides of the bracket meet at the final in the middle column.
+  const columnCount = Math.max(1, roundCount * 2 - 1);
+  const rowCount = Math.max(4, firstRoundMatches * 2);
+  const columnRounds = Array.from({ length: columnCount }, (_, index) =>
+    Math.min(index, columnCount - 1 - index),
+  );
+  const connectorPaths = columnRounds.slice(0, lastRoundIndex).flatMap((roundIndex) => {
+    const matchesPerSide = tournament.rounds[roundIndex].length / 2;
+    const matchHeight = (rowCount * ROW_HEIGHT) / matchesPerSide;
+    const middle = ((roundIndex + 1) * 1000) / columnCount;
+    const centerOf = (index: number) => (index + 0.5) * matchHeight;
+    const toSides = (path: (x: (offset: number) => number) => string) => [
+      path((offset) => middle + offset),
+      path((offset) => 1000 - middle - offset),
+    ];
+    if (matchesPerSide === 1) return toSides((x) => `M ${x(-3)} ${centerOf(0)} H ${x(4)}`);
+    return Array.from({ length: matchesPerSide / 2 }, (_, pair) => {
+      const top = centerOf(pair * 2);
+      const bottom = centerOf(pair * 2 + 1);
+      return toSides(
+        (x) =>
+          `M ${x(-3)} ${top} H ${x(0)} V ${(top + bottom) / 2} H ${x(4)} M ${x(-3)} ${bottom} H ${x(0)} V ${(top + bottom) / 2}`,
+      );
+    }).flat();
+  });
+
   return (
     <div className='space-y-5'>
+      <Dialog
+        open={isListOpen}
+        // A stray tap outside must not throw away a typed list.
+        disablePointerDismissal
+        onOpenChange={setIsListOpen}
+      >
+        <DialogContent className='sm:max-w-md'>
+          <DialogHeader>
+            <DialogTitle>Add players</DialogTitle>
+            <DialogDescription>One player per line: name, then serye.</DialogDescription>
+          </DialogHeader>
+          <Textarea
+            aria-label='Players, one per line'
+            placeholder={"alwin 5.0\nomel 4.5\njohn 3.0"}
+            className='max-h-[45vh] min-h-60 text-lg leading-relaxed md:text-lg'
+            autoCorrect='off'
+            autoCapitalize='off'
+            spellCheck={false}
+            value={listDraft}
+            onChange={(event) => setListDraft(event.target.value)}
+          />
+          <p className='text-sm text-muted-foreground'>
+            {lineCount} players
+            {lineCount > 1 && ` · ${describeBracket(getBracketSize(lineCount))} bracket`}
+          </p>
+          <DialogFooter>
+            <Button size='xl' variant='outline' onClick={() => setIsListOpen(false)}>
+              Cancel
+            </Button>
+            <Button size='xl' onClick={() => (isFullBracket && !hasProgress ? saveList() : setIsSavePromptOpen(true))}>
+              Save and randomize
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isSavePromptOpen} onOpenChange={setIsSavePromptOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {isFullBracket
+                ? "Start a new draw?"
+                : `You have ${lineCount} ${lineCount === 1 ? "player" : "players"}. Continue?`}
+            </DialogTitle>
+            <DialogDescription>
+              {!isFullBracket && "A full bracket has 8, 16 or 32 players. "}
+              {lineCount > 1 &&
+                getBracketSize(lineCount) > lineCount &&
+                `With ${lineCount}, it will be ${describeBracket(getBracketSize(lineCount))} and ${
+                  getBracketSize(lineCount) - lineCount
+                } will skip the first round. `}
+              {hasProgress && "The current bracket and its results will be cleared."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button size='xl' variant='outline' onClick={() => setIsSavePromptOpen(false)}>
+              Go back
+            </Button>
+            <Button size='xl' onClick={saveList}>
+              Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pendingPlayers !== null} onOpenChange={(open) => !open && setPendingPlayers(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove {removedPlayers.map((player) => player.name).join(", ")}?</DialogTitle>
+            <DialogDescription>
+              Opponents of removed players move on, and later results that included them are cleared. Other
+              matches stay.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant='outline' onClick={() => setPendingPlayers(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant='destructive'
+              onClick={() => {
+                if (pendingPlayers) void applyPlayers(pendingPlayers);
+                setPendingPlayers(null);
+              }}
+            >
+              Remove
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(currentWinner)} onOpenChange={(open) => !open && setWinnerChange(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {currentWinner?.id === nextWinner?.id
+                ? `Clear ${currentWinner?.name}'s win?`
+                : `Change winner to ${nextWinner?.name}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {currentWinner?.name} is the winner now. Later results that depend on this match are cleared.
+              Other matches stay.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant='outline' onClick={() => setWinnerChange(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant='warning'
+              onClick={() => {
+                if (winnerChange)
+                  pickWinner(winnerChange.roundIndex, winnerChange.matchIndex, winnerChange.playerId);
+                setWinnerChange(null);
+              }}
+            >
+              {currentWinner?.id === nextWinner?.id ? "Clear win" : "Change winner"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={isRandomizeDialogOpen} onOpenChange={setIsRandomizeDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -621,11 +821,21 @@ export default function Tournament() {
               <MdEmojiEvents className='text-amber-500' /> Tournament
             </h2>
             <p className='text-sm text-muted-foreground'>
-              {tournament.players.length} / {BRACKET_SIZE} players. Serye is saved with each player and shown
-              in the bracket.
+              {tournament.players.length} players
             </p>
           </div>
           <div className='flex flex-wrap gap-2'>
+            <Button
+              size='xl'
+              variant='outline'
+              className='cursor-pointer'
+              onClick={() => {
+                setListDraft(tournament.players.map(playerToLine).join("\n"));
+                setIsListOpen(true);
+              }}
+            >
+              <MdPersonAdd /> Add players
+            </Button>
             <Button
               disabled={tournament.players.length < 2}
               onClick={() => setIsRandomizeDialogOpen(true)}
@@ -638,108 +848,23 @@ export default function Tournament() {
           </div>
         </div>
 
-        <div className='max-h-100 overflow-y-auto rounded-md border'>
-          <table className='w-full table-fixed text-sm'>
-            <thead className='sticky top-0 z-10 bg-white'>
-              <tr>
-                <th className='border-t bg-gray-100 px-3 py-2 text-left text-xs uppercase text-gray-600'>
-                  Name
-                </th>
-                <th className='border-t bg-gray-100 px-3 py-2 text-left text-xs uppercase text-gray-600'>
-                  Serye
-                </th>
-                <th className='w-14 border-t bg-gray-100 px-3 py-2'></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className='border-twh'>
-                <td className='px-3 py-3'>
-                  <Input
-                    ref={playerNameInputRef}
-                    aria-label='Player name'
-                    placeholder='Player name'
-                    value={name}
-                    disabled={tournament.players.length >= BRACKET_SIZE}
-                    onChange={(event) => setName(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void addPlayer();
-                      }
-                    }}
-                  />
-                </td>
-                <td className='px-3 py-3'>
-                  <Input
-                    aria-label='Player serye'
-                    placeholder='Serye'
-                    value={serye}
-                    disabled={tournament.players.length >= BRACKET_SIZE}
-                    onChange={(event) => setSerye(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void addPlayer();
-                      }
-                    }}
-                  />
-                </td>
-                <td className='px-3 py-3'>
-                  <Button
-                    size='icon'
-                    disabled={!name.trim() || tournament.players.length >= BRACKET_SIZE}
-                    onClick={() => void addPlayer()}
-                  >
-                    <FaPlus />
-                  </Button>
-                </td>
-              </tr>
-
-              {[...tournament.players].reverse().map((player) => (
-                <tr key={player.id} className='border-t'>
-                  <td className='px-3 py-2'>
-                    <Input
-                      aria-label='Edit player name'
-                      value={player.name}
-                      onChange={(event) => updatePlayer(player.id, { name: event.target.value })}
-                    />
-                  </td>
-                  <td className='px-3 py-2'>
-                    <Input
-                      aria-label='Edit player serye'
-                      value={player.serye}
-                      onChange={(event) => updatePlayer(player.id, { serye: event.target.value })}
-                    />
-                  </td>
-                  <td className='px-3 py-2'>
-                    <Button
-                      aria-label={`Remove ${player.name}`}
-                      size='icon'
-                      variant='destructive'
-                      onClick={() => removePlayer(player.id)}
-                    >
-                      <FaTrash />
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {tournament.players.length === 0 && (
-                <tr>
-                  <td colSpan={3} className='px-3 py-8 text-center text-muted-foreground'>
-                    Add players and their serye, then randomize the bracket.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        {tournament.players.length > 0 && tournament.rounds.length === 0 && (
+          <ul className='flex flex-wrap gap-2'>
+            {tournament.players.map((player) => (
+              <li key={player.id} className='rounded border bg-gray-50 px-3 py-1.5 capitalize'>
+                <span className='font-semibold'>{player.name}</span>{" "}
+                <span className='text-muted-foreground'>{player.serye}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
 
       {tournament.rounds.length > 0 && (
         <Card className='space-y-4 p-5'>
           <div className='flex flex-wrap items-start justify-between gap-3'>
             <div>
-              <h3 className='text-lg font-bold'>16-Team Single Elimination</h3>
+              <h3 className='text-lg font-bold'>{describeBracket(firstRoundMatches * 2)} Single Elimination</h3>
               <p className='text-sm text-muted-foreground'>
                 Click Start when a match begins so staff can see who is already playing. Click a player slot
                 to select a winner. Use the swap icon to change bracket positions or the pencil to edit a
@@ -747,12 +872,18 @@ export default function Tournament() {
               </p>
               <div className='mt-2 flex flex-wrap gap-2 text-xs font-semibold'>
                 <span className='rounded-full border bg-gray-50 px-3 py-1'>
-                  Left side · {leftSideCount} / 8 players
+                  Left side · {leftSideCount} players
                 </span>
                 <span className='rounded-full border bg-gray-50 px-3 py-1'>
-                  Right side · {rightSideCount} / 8 players
+                  Right side · {rightSideCount} players
                 </span>
               </div>
+              {waitingPlayers.length > 0 && (
+                <p className='mt-2 text-sm font-semibold text-amber-700'>
+                  Not in the bracket yet: {waitingPlayers.map((player) => player.name).join(", ")}. Type the name
+                  in an empty slot, or randomize again.
+                </p>
+              )}
             </div>
             <Button
               disabled={!canArchiveTournament || isAuditing}
@@ -763,35 +894,43 @@ export default function Tournament() {
             >
               <MdRefresh /> {isAuditing ? "Saving audit..." : "Audit & Refresh"}
             </Button>
-            {!canArchiveTournament && (
-              <p className='w-full text-right text-xs text-muted-foreground'>
-                Select the Final winner before saving the audit.
-              </p>
-            )}
             {auditError && (
               <p role='alert' className='w-full text-right text-xs text-red-700'>
                 {auditError}
               </p>
             )}
           </div>
-          <div className='w-full'>
-            <div className='w-full'>
-              <div className='grid grid-cols-7 gap-1 text-center text-xs font-bold uppercase text-gray-600'>
-                <div className='bg-gray-100 border rounded-xl py-2'>Round of 16</div>
-                <div className='bg-gray-100 border rounded-xl py-2'>Quarterfinals</div>
-                <div className='bg-gray-100 border rounded-xl py-2'>Semifinals</div>
-                <div className='flex items-center justify-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800'>
-                  <MdEmojiEvents className='h-4 w-4' /> Final
-                </div>
-                <div className='bg-gray-100 border rounded-xl py-2'>Semifinals</div>
-                <div className='bg-gray-100 border rounded-xl py-2'>Quarterfinals</div>
-                <div className='bg-gray-100 border rounded-xl py-2'>Round of 16</div>
+          <div className='w-full overflow-x-auto'>
+            <div className='w-full' style={{ minWidth: columnCount > 7 ? `${columnCount * 10.4}rem` : undefined }}>
+              <div
+                className='grid gap-1 text-center text-xs font-bold uppercase text-gray-600'
+                style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+              >
+                {columnRounds.map((roundIndex, column) => (
+                  <div
+                    key={column}
+                    className={
+                      roundIndex === lastRoundIndex
+                        ? "flex items-center justify-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800"
+                        : "rounded-xl border bg-gray-100 py-2"
+                    }
+                  >
+                    {roundIndex === lastRoundIndex && <MdEmojiEvents className='h-4 w-4' />}
+                    {getRoundName(tournament.rounds[roundIndex].length)}
+                  </div>
+                ))}
               </div>
-              <div className='relative mt-2 grid w-full grid-cols-7 grid-rows-[repeat(16,36px)] gap-x-1'>
+              <div
+                className='relative mt-2 grid w-full gap-x-1'
+                style={{
+                  gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+                  gridTemplateRows: `repeat(${rowCount}, ${ROW_HEIGHT}px)`,
+                }}
+              >
                 <svg
                   aria-hidden='true'
                   className='pointer-events-none absolute inset-0 z-0 h-full w-full'
-                  viewBox='0 0 1000 576'
+                  viewBox={`0 0 1000 ${rowCount * ROW_HEIGHT}`}
                   preserveAspectRatio='none'
                 >
                   <g
@@ -801,63 +940,32 @@ export default function Tournament() {
                     strokeLinejoin='round'
                     strokeWidth='1'
                   >
-                    {!quarterfinalDraw && (
-                      <>
-                        <path d='M 140 72 H 143 V 144 H 147 M 140 216 H 143 V 144' />
-                        <path d='M 140 360 H 143 V 432 H 147 M 140 504 H 143 V 432' />
-                        <path d='M 861 72 H 857 V 144 H 853 M 861 216 H 857 V 144' />
-                        <path d='M 861 360 H 857 V 432 H 853 M 861 504 H 857 V 432' />
-                      </>
-                    )}
-                    <path d='M 282 144 H 286 V 288 H 290 M 282 432 H 286 V 288' />
-                    <path d='M 425 288 H 433' />
-                    <path d='M 718 144 H 714 V 288 H 710 M 718 432 H 714 V 288' />
-                    <path d='M 575 288 H 567' />
+                    {connectorPaths.map((path) => (
+                      <path key={path} d={path} />
+                    ))}
                   </g>
                 </svg>
-                {(
-                  [
-                    {
-                      column: 1,
-                      roundIndex: 0,
-                      matchIndexes: [0, 1, 2, 3],
-                      startRows: [1, 5, 9, 13],
-                      span: 4,
-                    },
-                    { column: 2, roundIndex: 1, matchIndexes: [0, 1], startRows: [1, 9], span: 8 },
-                    { column: 3, roundIndex: 2, matchIndexes: [0], startRows: [1], span: 16 },
-                    { column: 4, roundIndex: 3, matchIndexes: [0], startRows: [1], span: 16 },
-                    { column: 5, roundIndex: 2, matchIndexes: [1], startRows: [1], span: 16 },
-                    { column: 6, roundIndex: 1, matchIndexes: [2, 3], startRows: [1, 9], span: 8 },
-                    {
-                      column: 7,
-                      roundIndex: 0,
-                      matchIndexes: [4, 5, 6, 7],
-                      startRows: [1, 5, 9, 13],
-                      span: 4,
-                    },
-                  ] as const
-                ).flatMap(({ column, roundIndex, matchIndexes, startRows, span }) =>
-                  matchIndexes.map((matchIndex) => {
-                    const match = tournament.rounds[roundIndex]?.[matchIndex];
-                    if (!match) return null;
-                    const visualMatchIndex = startRows.findIndex(
-                      (_, index) => matchIndexes[index] === matchIndex,
-                    );
+                {tournament.rounds.flatMap((round, roundIndex) =>
+                  round.map((match, matchIndex) => {
+                    const matchesPerSide = Math.max(1, round.length / 2);
+                    const isRightSide = matchIndex >= matchesPerSide;
+                    const column = isRightSide ? columnCount - roundIndex : roundIndex + 1;
+                    const span = rowCount / matchesPerSide;
+                    const isFinal = roundIndex === lastRoundIndex;
                     const bothPlayersReady = match.players.filter(Boolean).length === 2;
-                    const isChampion = roundIndex === 3 && Boolean(match.winnerId);
+                    const isChampion = isFinal && Boolean(match.winnerId);
                     return (
                       <div
-                        key={`${roundIndex}-${matchIndex}-${column}`}
+                        key={`${roundIndex}-${matchIndex}`}
                         className={`relative z-10 flex min-h-0 w-[92%] justify-self-center flex-col justify-center gap-y-2 ${
-                          roundIndex === 3
+                          isFinal
                             ? "h-fit self-center rounded-md  bg-linear-to-b from-amber-50 to-white "
                             : ""
                         } 
                         ${isChampion ? "pb-[1.0625rem]" : ""}`}
                         style={{
                           gridColumn: column,
-                          gridRow: `${startRows[visualMatchIndex]} / span ${span}`,
+                          gridRow: `${(matchIndex % matchesPerSide) * span + 1} / span ${span}`,
                         }}
                       >
                         {match.players.map((playerId, playerIndex) => {
@@ -865,15 +973,12 @@ export default function Tournament() {
                           const isWinner = match.winnerId === playerId && Boolean(playerId);
                           const editKey = `${roundIndex}-${matchIndex}-${playerIndex}`;
                           const isEditing = editingSlot === editKey;
-                          const canEdit = (roundIndex === 0 && !quarterfinalDraw) || Boolean(playerId);
-                          const isEmptySlot = quarterfinalDraw && roundIndex === 0 && !playerId;
+                          const canEdit = roundIndex === 0 || Boolean(playerId);
                           return (
                             <div
                               key={`${editKey}-${playerId || "empty"}`}
                               className={`group/slot relative flex min-h-6 items-center rounded-lg border-2 ${
-                                isEmptySlot
-                                  ? "pointer-events-none border-transparent bg-transparent opacity-0"
-                                  : roundIndex === 3 && isWinner
+                                isFinal && isWinner
                                     ? "border-yellow-400 bg-gradient-to-br from-yellow-50 via-amber-50 to-orange-50 shadow-2xl shadow-amber-200/60 ring-2 ring-yellow-300/70"
                                     : isWinner
                                       ? "border-amber-500 bg-amber-50"
@@ -883,7 +988,8 @@ export default function Tournament() {
                               } ${playerId && match.players.filter(Boolean).length === 2 ? "cursor-pointer" : ""}`}
                               onClick={() => {
                                 if (playerId && match.players.filter(Boolean).length === 2) {
-                                  pickWinner(roundIndex, matchIndex, playerId);
+                                  if (match.winnerId) setWinnerChange({ roundIndex, matchIndex, playerId });
+                                  else pickWinner(roundIndex, matchIndex, playerId);
                                 }
                               }}
                             >
@@ -916,22 +1022,25 @@ export default function Tournament() {
                                       playerId ? "text-gray-900" : "text-gray-400"
                                     }
                                     
-                                    ${player?.name || (roundIndex === 0 ? "" : "py-3.5")}
+                                    ${player ? "" : "min-h-10 py-3"}
                                     `}
                                   >
                                     <span
-                                      className={`block truncate font-bold text-sm capitalize ${roundIndex === 3 && isWinner ? "text-amber-800 text-base" : ""}`}
+                                      className={`block truncate font-bold text-sm capitalize ${isFinal && isWinner ? "text-amber-800 text-base" : ""}`}
                                     >
-                                      {player?.name || (roundIndex === 0 ? "" : "Winner advances here")}
+                                      {player?.name ||
+                                        (match.winnerId
+                                          ? "No opponent"
+                                          : roundIndex === 0
+                                            ? ""
+                                            : "Winner advances here")}
                                     </span>
                                     {player?.serye && (
                                       <span className='block truncate text-[0.65rem] text-muted-foreground'>
                                         Serye: {player.serye}
                                       </span>
                                     )}
-                                    {isWinner &&
-                                    roundIndex === 3 &&
-                                    match.players.filter(Boolean).length === 2 ? (
+                                    {isWinner && isFinal ? (
                                       <div className='mt-1.5 flex items-center gap-1 rounded-full bg-gradient-to-r from-yellow-400 to-amber-500 px-2 py-0.5 w-fit shadow-sm'>
                                         <HiMiniTrophy className='h-3 w-3 text-white' />
                                         <span className='text-[0.6rem] font-black tracking-widest text-white uppercase'>
@@ -1008,87 +1117,15 @@ export default function Tournament() {
         </Card>
       )}
       {tournamentAudits.length > 0 && (
-        <Card className='space-y-4 p-5'>
-          <div>
-            <h3 className='text-lg font-bold'>Tournament Audit History</h3>
-            <p className='text-sm text-muted-foreground'>
-              Saved tournament results, champion, and player serye details.
-            </p>
-          </div>
-          <ol className='space-y-3 max-h-[31.25rem] overflow-y-auto'>
+        <Card className='space-y-2 p-5'>
+          <h3 className='text-lg font-bold'>Tournament History</h3>
+          <ul className='max-h-[40rem] divide-y overflow-y-auto rounded border'>
             {[...tournamentAudits].reverse().map((audit) => (
-              <li key={audit.id} className='rounded-lg border bg-white p-4'>
-                <div className='flex flex-wrap items-center justify-between gap-2 border-b pb-2'>
-                  <div className='flex items-center gap-2 font-semibold text-amber-800'>
-                    <MdEmojiEvents aria-hidden='true' />
-                    Champion: {audit.champion.name}
-                    {audit.champion.serye && (
-                      <span className='font-normal text-muted-foreground'>
-                        · Serye {audit.champion.serye}
-                      </span>
-                    )}
-                  </div>
-                  <time className='text-xs text-muted-foreground' dateTime={audit.completedAt}>
-                    {new Date(audit.completedAt).toLocaleString()}
-                  </time>
-                </div>
-                <ul className='mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4'>
-                  {audit.players.map((player) => (
-                    <li key={player.id} className='rounded-md bg-gray-50 px-3 py-2'>
-                      <span className='block font-medium'>{player.name}</span>
-                      <span className='text-xs text-muted-foreground'>
-                        Serye: {player.serye.trim() || "Missing"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <details className='mt-3 rounded-md border bg-gray-50 px-3 py-2'>
-                  <summary className='cursor-pointer text-sm font-medium'>View match results</summary>
-                  <div className='mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
-                    {["Round of 16", "Quarterfinals", "Semifinals", "Final"].map((roundName, roundIndex) => {
-                      const auditPlayerById = new Map(audit.players.map((player) => [player.id, player]));
-                      const matches = audit.rounds[roundIndex] || [];
-                      if (!matches.length) return null;
-                      return (
-                        <div key={roundName}>
-                          <h4 className='mb-1 text-xs font-bold uppercase text-muted-foreground'>
-                            {roundName}
-                          </h4>
-                          <ul className='space-y-1 text-xs'>
-                            {matches.map((match, matchIndex) => {
-                              const contestants = match.players
-                                .map((playerId) => (playerId ? auditPlayerById.get(playerId)?.name : null))
-                                .filter((playerName): playerName is string => Boolean(playerName));
-                              if (contestants.length === 0) return null;
-                              const winner = match.winnerId
-                                ? auditPlayerById.get(match.winnerId)?.name
-                                : null;
-                              return (
-                                <li key={`${roundName}-${matchIndex}`}>
-                                  {contestants.join(" vs. ")}
-                                  {winner ? ` · Winner: ${winner}` : " · No winner"}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </details>
-                {(audit.missing.length > 0 || audit.duplicates.length > 0) && (
-                  <div className='mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900'>
-                    {audit.missing.length > 0 && <p>Missing serye: {audit.missing.join(", ")}</p>}
-                    {audit.duplicates.map(({ serye: duplicateSerye, players }) => (
-                      <p key={duplicateSerye}>
-                        Duplicate serye {duplicateSerye}: {players.join(", ")}
-                      </p>
-                    ))}
-                  </div>
-                )}
+              <li key={audit.id}>
+                <AuditItem audit={audit} />
               </li>
             ))}
-          </ol>
+          </ul>
         </Card>
       )}
     </div>

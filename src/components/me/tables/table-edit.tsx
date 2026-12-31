@@ -6,10 +6,13 @@ import { Input } from "../../ui/input";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import duration from "dayjs/plugin/duration";
 import { InputSelect } from "../../ui/input-select";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
+import { computeAmountForQuantity, computeOrderAmount } from "../other-orders/order-utils";
 import { isEmpty } from "lodash";
 import { INVENTORY_OPTS } from "@/app/constants";
 import { Textarea } from "@/components/ui/textarea";
 import { TInventoryList, TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
+import { getTotalAmount } from "@/lib/utils";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { capitalizeFirstLetter } from "../other-orders/other-order";
 import { HiSparkles } from "react-icons/hi2";
@@ -29,7 +32,7 @@ import {
   normalizeMembershipUser,
 } from "@/lib/membership-rewards";
 import type { MembershipReward } from "@/lib/membership-rewards";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, PlusIcon, XIcon } from "lucide-react";
 
 dayjs.extend(duration);
 dayjs.extend(customParseFormat);
@@ -39,9 +42,17 @@ interface IProps {
   currentTable?: TTableOptsData;
   onConfirm: (data: TTableOptsData) => void | Promise<void>;
   withPayment?: boolean;
+  /** Show the membership section for a finished (withPayment) session too. */
+  withMembership?: boolean;
 }
 
-export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPayment = false }: IProps) {
+export default function TableEdit({
+  setIsOpen,
+  currentTable,
+  onConfirm,
+  withPayment = false,
+  withMembership = !withPayment,
+}: IProps) {
   const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
   const [state, setState] = React.useState({
     id: "",
@@ -62,6 +73,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
     others: [
       {
         item: "",
+        quantity: "1",
         amount: "",
         remarks: "",
       },
@@ -80,7 +92,8 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
   const [activeTables, setActiveTables] = React.useState<TTableOpts>([]);
   const [saveError, setSaveError] = React.useState("");
   const [showMembershipSection, setShowMembershipSection] = React.useState(
-    Boolean(currentTable?.membership_user_id || getTableMembershipRewards(currentTable).length > 0),
+    (withPayment && withMembership) ||
+      Boolean(currentTable?.membership_user_id || getTableMembershipRewards(currentTable).length > 0),
   );
 
   React.useEffect(() => {
@@ -127,13 +140,16 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
     Boolean(state.membership_user_id) && isWithinMemberPromoHours(state.in, state.out);
   const activeHourlyRate = getTableHourlyRate(state.in, state.membership_user_id, state.out);
   const paidHoursCount = getPaidTableHours(state.in, state.out, state.membership_rewards);
+  // On a finished session the member can be removed again, so an empty selection must stay empty.
+  const memberId =
+    state.membership_user_id || (withPayment && withMembership ? "" : currentTable?.membership_user_id) || "";
   const previewTableRate =
     state.out || state.is_happy_hour
       ? calculateTableRate({
           inValue: state.in,
           outValue: state.out,
           isHappyHour: state.is_happy_hour,
-          membershipUserId: state.membership_user_id || currentTable?.membership_user_id,
+          membershipUserId: memberId,
           rewards: state.membership_rewards,
         })
       : 0;
@@ -245,7 +261,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
       >
         <div className='flex flex-col gap-3 flex-1'>
           <div className='space-y-3'>
-            {!withPayment && (
+            {withMembership && (
               <div
                 className='rounded-md border p-3 cursor-pointer'
                 onClick={() => setShowMembershipSection((visible) => !visible)}
@@ -304,7 +320,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                           const member = membershipUsers.find((user) => user.id === userId);
                           setState((previous) => {
                             let nextOut = previous.out;
-                            if (previous.membership_rewards.includes("free_hour") && !hasExistingFreeHour) {
+                            if (!withPayment && previous.membership_rewards.includes("free_hour") && !hasExistingFreeHour) {
                               if (previous.out && dayjs(previous.out).isValid()) {
                                 const reduced = dayjs(previous.out).subtract(1, "hour");
                                 nextOut =
@@ -381,7 +397,9 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                               setState((previous) => {
                                 const isSelected = previous.membership_rewards.includes("free_hour");
                                 let nextOut = previous.out;
-                                if (!isSelected) {
+                                if (withPayment) {
+                                  // The session is over: the free hour comes off the bill, not onto the time.
+                                } else if (!isSelected) {
                                   const baseOut =
                                     previous.out && dayjs(previous.out).isValid()
                                       ? dayjs(previous.out)
@@ -673,8 +691,8 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
         </div>
 
         <div className='space-y-3'>
-          <div className='flex gap-2'>
-            <div className='w-24 font-semibold'>Others:</div>
+          <div className='space-y-1'>
+            <div className='font-semibold'>Others:</div>
 
             <div className='space-y-4'>
               {state?.others?.map((item, key) => {
@@ -702,24 +720,41 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                         setState((prevState) => ({
                           ...prevState,
                           others: prevState?.others?.map((x, y) => {
-                            const getAmount = inventoryOpts?.find((x) => x?.value === v);
-
                             if (y === key) {
+                              const quantity = x?.quantity || "1";
                               return {
                                 ...x,
-                                item: inventoryOpts?.find((xxx) => xxx?.value === v)?.label,
-                                amount: (() => {
-                                  if (getAmount?.amount !== x?.amount && getAmount?.amount) {
-                                    return getAmount?.amount || "";
-                                  }
-
-                                  return x?.amount || "";
-                                })(),
+                                item: inventoryOpts?.find((option) => option?.value === v)?.label,
+                                quantity,
+                                amount: computeOrderAmount(inventoryOpts, v, quantity, x?.amount || ""),
                               };
                             }
 
                             return x;
                           }),
+                        }));
+                      }}
+                    />
+                    <QuantityStepper
+                      value={item?.quantity}
+                      onChange={(quantity) => {
+                        setState((prevState) => ({
+                          ...prevState,
+                          others: prevState.others.map((other, index) =>
+                            index === key
+                              ? {
+                                  ...other,
+                                  quantity,
+                                  amount: computeAmountForQuantity(
+                                    inventoryOpts,
+                                    other.item,
+                                    other.quantity || "1",
+                                    quantity,
+                                    other.amount,
+                                  ),
+                                }
+                              : other,
+                          ),
                         }));
                       }}
                     />
@@ -747,7 +782,8 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                     {state?.others?.length === key + 1 && (
                       <Button
                         size={"xl"}
-                        className='w-20 font-bold cursor-pointer'
+                        aria-label='Add item'
+                        className='h-12 w-11 shrink-0 cursor-pointer'
                         onClick={() => {
                           setState((prevState) => ({
                             ...prevState,
@@ -755,6 +791,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                               ...prevState?.others,
                               {
                                 item: "",
+                                quantity: "1",
                                 amount: "",
                                 remarks: "",
                               },
@@ -762,14 +799,15 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                           }));
                         }}
                       >
-                        <span>Add</span>
+                        <PlusIcon className='size-5' />
                       </Button>
                     )}
                     {state?.others?.length !== key + 1 && (
                       <Button
                         size={"xl"}
                         variant='destructive'
-                        className='w-20 font-bold cursor-pointer'
+                        aria-label='Remove item'
+                        className='h-12 w-11 shrink-0 cursor-pointer'
                         onClick={() => {
                           setState((prevState) => ({
                             ...prevState,
@@ -777,7 +815,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
                           }));
                         }}
                       >
-                        <span>Remove</span>
+                        <XIcon className='size-5' />
                       </Button>
                     )}
                   </div>
@@ -900,8 +938,8 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
             </>
           )} */}
 
-          <div className='flex gap-2'>
-            <div className='w-24 font-semibold'>Remarks:</div>
+          <div className='space-y-1'>
+            <div className='font-semibold'>Remarks:</div>
             <div className='flex-1'>
               <Textarea
                 placeholder='Type your message here.'
@@ -930,7 +968,7 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
               )}
             </div>
           </div>
-          {(state.out || state.is_happy_hour) && (
+          {withPayment && (state.out || state.is_happy_hour) && (
             <div className='flex flex-wrap items-center gap-2'>
               <div className='w-24 font-semibold'>Table Rate:</div>
               <div className='font-bold text-green-600'>₱{previewTableRate}.00</div>
@@ -951,12 +989,8 @@ export default function TableEdit({ setIsOpen, currentTable, onConfirm, withPaym
             onClick={async () => {
               setSaveError("");
 
-              const totalOthers = state?.others?.reduce(
-                (acc, item) => acc + (Number.parseInt(item?.amount || "0", 10) || 0),
-                0,
-              );
+              const totalOthers = getTotalAmount(state?.others);
               const selectedRewards = state.membership_rewards;
-              const memberId = state.membership_user_id || currentTable?.membership_user_id || "";
               const $amt =
                 state.out || state.is_happy_hour
                   ? calculateTableRate({

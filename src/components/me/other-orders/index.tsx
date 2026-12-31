@@ -5,9 +5,9 @@ import { syncOrderItemChange, syncUnpaidOrdersToPending } from "@/lib/order-pend
 import { TInventoryList, TOptions, TOtherOrdersOpts, TOtherOrdersOptsData } from "../tables/types";
 
 import OtherOrder, { capitalizeFirstLetter } from "./other-order";
-import { computeOrderAmount } from "./order-utils";
+import { computeAmountForQuantity, computeOrderAmount } from "./order-utils";
 import { INVENTORY_OPTS, NAME_OPTS } from "@/app/constants";
-import { filterObject } from "@/lib/utils";
+import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 import { Button } from "@/components/ui/button";
 import { FaPlus } from "react-icons/fa";
@@ -15,6 +15,7 @@ import dayjs from "dayjs";
 import { Input } from "@/components/ui/input";
 import Payment from "../payment";
 import { InputSelect } from "@/components/ui/input-select";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { Textarea } from "@/components/ui/textarea";
 import { IoWarning } from "react-icons/io5";
 
@@ -57,7 +58,7 @@ export default function OtherOrders() {
     propertyName: "date",
   });
 
-  const totalAmount = filtered?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+  const totalAmount = getTotalAmount(filtered);
 
   React.useEffect(() => {
     if (!hasLoadedRef.current) return;
@@ -222,24 +223,20 @@ export default function OtherOrders() {
                   />
                 </div>
 
-                <div className='grid grid-cols-2 gap-3'>
+                <div className='grid grid-cols-[auto_1fr] gap-3'>
                   <div className='space-y-1'>
                     <div className='font-semibold'>Quantity</div>
-                    <Input
-                      placeholder='Quantity'
-                      className=''
-                      type='number'
-                      min={1}
-                      value={state?.quantity ?? ""}
-                      onChange={(v) => {
-                        const nextQty = v.target.value;
+                    <QuantityStepper
+                      value={state?.quantity}
+                      onChange={(quantity) => {
                         setState((prevState) => ({
                           ...prevState,
-                          quantity: nextQty,
-                          amount: computeOrderAmount(
+                          quantity,
+                          amount: computeAmountForQuantity(
                             inventoryOpts,
                             prevState?.item || "",
-                            nextQty,
+                            prevState?.quantity || "1",
+                            quantity,
                             prevState?.amount || "",
                           ),
                         }));
@@ -388,7 +385,7 @@ export default function OtherOrders() {
                 <div className='flex items-center gap-2'>
                   <div className='w-40 font-black uppercase text-gray-600'>Name</div>
                   <div className='w-80 font-black uppercase text-gray-600'>Product</div>
-                  <div className='w-20 font-black uppercase text-gray-600'>QTY</div>
+                  <div className='w-22 font-black uppercase text-gray-600'>QTY</div>
                   <div className='w-36 font-black uppercase text-gray-600'>Amount</div>
                   <div className='w-60 font-black uppercase text-gray-600'>Remarks</div>
                   <div className='w-48 font-black uppercase text-gray-600'>Date</div>
@@ -419,7 +416,7 @@ export default function OtherOrders() {
           <div className='flex flex-col gap-0.5 font-semibold'>
             <div className='w-40'>Total Others</div>
             <div className='text-green-500 text-2xl font-bold'>
-              {totalAmount > 0 ? `PHP ${`${totalAmount}`}.00` : "PHP 0.00"}
+              {convertCurrency(totalAmount)}
             </div>
           </div>
         )}

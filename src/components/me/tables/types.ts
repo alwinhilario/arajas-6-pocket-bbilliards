@@ -31,6 +31,7 @@ export type TTableOptsData = {
   others: [
     {
       item: string;
+      quantity?: string;
       amount: string;
       remarks: string;
     },
@@ -63,7 +64,7 @@ export type TOtherOrdersOptsData = {
 };
 
 export type TOtherOrdersOpts = TOtherOrdersOptsData[];
-export type TPaidPendingPayment = TOtherOrdersOptsData & { paidAt: string };
+export type TPaidPendingPayment = TOtherOrdersOptsData & { paidAt: string; settled?: boolean };
 export type TPaidPendingPaymentList = TPaidPendingPayment[];
 export type TOutList = {
   id?: string;

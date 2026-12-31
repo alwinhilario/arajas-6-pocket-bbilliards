@@ -1,6 +1,6 @@
 import React from "react";
 import { Card } from "@/components/ui/card";
-import storage, { updateStorageItem } from "@/lib/localforage";
+import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
 import {
   TInventoryList,
   TOtherOrdersOpts,
@@ -13,13 +13,21 @@ import { INVENTORY_OPTS } from "@/app/constants";
 import dayjs from "dayjs";
 import Payment from "../payment";
 import { FaTrash } from "react-icons/fa";
+import { MdEdit } from "react-icons/md";
 import { FaPesoSign } from "react-icons/fa6";
 import { Button } from "@/components/ui/button";
 import Table from "../tables/table";
 import { isEmpty } from "lodash";
 import { recordPaidPendingPayments, removePaidPendingPaymentAudit } from "@/lib/pending-payment-audit";
 import { syncUnpaidOrdersToPending } from "@/lib/order-pending";
-import { syncUnpaidPlasadaToPending, updatePlasadaPaymentMethod } from "@/lib/plasada-pending";
+import {
+  syncUnpaidPlasadaToPending,
+  updatePlasadaPaymentMethod,
+} from "@/lib/plasada-pending";
+import { saveTimedOutTable } from "@/lib/table-pending";
+import { deletePending } from "@/lib/revenue-records";
+import EditPending from "./edit-pending";
+import TableEdit from "../tables/table-edit";
 import {
   formatPendingRemarksWithMemberName,
   settleMembershipForPaidTableIds,
@@ -52,7 +60,6 @@ export default function NotPaidList() {
 
   React.useEffect(() => {
     const load = async () => {
-      await Promise.all([syncUnpaidPlasadaToPending(), syncUnpaidOrdersToPending()]);
       const data = ((await storage.getItem("pending_payment")) || []) as TOtherOrdersOpts;
       const data1 = ((await storage.getItem("inventory_list")) || INVENTORY_OPTS) as TInventoryList;
       const allTables = ((await storage.getItem("all_tables_list")) || []) as TTableOpts;
@@ -62,12 +69,21 @@ export default function NotPaidList() {
       setAllTablesList(allTables);
     };
 
-    load();
-    const t = setInterval(() => {
-      load();
-    }, 1000);
+    const syncAndLoad = async () => {
+      await Promise.all([syncUnpaidPlasadaToPending(), syncUnpaidOrdersToPending()]);
+      await load();
+    };
+
+    void syncAndLoad();
+    const unsubscribe = onStorageChange(
+      ["pending_payment", "inventory_list", "all_tables_list"],
+      () => void load(),
+    );
+    // Changes made in another tab do not send an event here.
+    const t = setInterval(() => void syncAndLoad(), 10_000);
 
     return () => {
+      unsubscribe();
       clearInterval(t);
     };
   }, []);
@@ -244,8 +260,127 @@ export default function NotPaidList() {
     setTables(remainingPayments.filter(isNonEmptyPendingEntry));
   };
 
+  const [editing, setEditing] = React.useState<{ entry: TOtherOrdersOptsData; table?: TTableOptsData } | null>(null);
+  const [deleting, setDeleting] = React.useState<TOtherOrdersOptsData | null>(null);
+
+  const openEdit = async (entry: TOtherOrdersOptsData) => {
+    setEditing({ entry, table: entry.is_table ? await getTable(entry.id) : undefined });
+  };
+
+  const handleDelete = async (entry: TOtherOrdersOptsData) => {
+    await deletePending(entry);
+    setTables((previous) => previous.filter((payment) => payment.id !== entry.id));
+    setDeleting(null);
+  };
+
+  const renderActions = (entry: TOtherOrdersOptsData) => {
+    const isPaid = Boolean(entry.mop && entry.mop.length > 0);
+
+    return (
+      <div className='w-80 shrink-0 p-1.5 flex flex-wrap items-center gap-1.5'>
+        {(entry.is_table || (entry.name || "").toLowerCase().includes("table")) && (
+          <Button
+            size='lg'
+            className='cursor-pointer'
+            onClick={async () => {
+              setCurrentView(await getTable(entry.id));
+              setIsViewOpen(true);
+            }}
+          >
+            View details
+          </Button>
+        )}
+        {isPaid ? (
+          <Button
+            variant='destructive'
+            size='lg'
+            className='cursor-pointer'
+            onClick={() => handleRemovePending(entry)}
+          >
+            <FaTrash className='h-4 w-4' />
+            Remove
+          </Button>
+        ) : (
+          <>
+            <Button variant='outline' size='lg' className='cursor-pointer' onClick={() => void openEdit(entry)}>
+              <MdEdit className='h-4 w-4' />
+              Edit
+            </Button>
+            <Button variant='destructive' size='lg' className='cursor-pointer' onClick={() => setDeleting(entry)}>
+              <FaTrash className='h-4 w-4' />
+              Delete
+            </Button>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <Card className='pt-0'>
+      {editing &&
+        (editing.table ? (
+          <TableEdit
+            setIsOpen={() => setEditing(null)}
+            currentTable={editing.table}
+            withPayment
+            withMembership
+            onConfirm={async (data) => {
+              if (editing.table) await saveTimedOutTable(editing.table, data);
+              setEditing(null);
+            }}
+          />
+        ) : (
+          <EditPending entry={editing.entry} inventoryOpts={inventoryOpts} onClose={() => setEditing(null)} />
+        ))}
+
+      {deleting && (
+        <div
+          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-60'
+          onClick={() => setDeleting(null)}
+        >
+          <Card
+            role='dialog'
+            aria-modal='true'
+            aria-label='Delete pending payment'
+            className='p-5 cursor-default w-[420px]'
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className='text-base space-y-2 pb-3'>
+              <div>
+                Delete the pending <b>{formatPhpAmount(parseAmountValue(deleting.amount))}</b> for{" "}
+                <b>{deleting.is_plasada ? `Plasada ${deleting.remarks || ""}`.trim() : deleting.name || "this record"}</b>
+                ?
+              </div>
+              <div className='text-sm text-gray-500'>
+                {deleting.is_table
+                  ? "The table stays in the history, but this unpaid amount is taken off its total."
+                  : `The ${deleting.is_plasada ? "plasada" : "order"} is deleted too, so it no longer counts in revenue.`}{" "}
+                This cannot be undone.
+              </div>
+            </div>
+            <div className='flex gap-2'>
+              <Button
+                size='xl'
+                variant='destructive'
+                className='cursor-pointer flex-1 font-bold'
+                onClick={() => void handleDelete(deleting)}
+              >
+                Delete
+              </Button>
+              <Button
+                size='xl'
+                variant='outline'
+                className='cursor-pointer flex-1'
+                onClick={() => setDeleting(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
       {isResetOpen && (
         <div
           className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-60'
@@ -444,18 +579,19 @@ export default function NotPaidList() {
 
       <div className='relative pt-5 space-y-6'>
         {plasadaPendingItems.length > 0 && (
-          <div className='px-5 flex flex-col'>
-            <div className='flex items-center pb-3'>
-              <div className='w-36 font-black p-0.5 px-3.5 text-amber-700'>PLASADA</div>
-              <div className='w-68 font-black p-0.5 px-3 text-gray-600'>VERSUS</div>
-              <div className='w-28 font-black p-0.5 px-3 text-gray-600'>PARADA</div>
-              <div className='w-28 font-black p-0.5 px-3 text-gray-600'>AMOUNT</div>
-              <div className='flex-1 min-w-32 font-black p-0.5 px-3 text-gray-600'>STATUS</div>
-              <div className='w-48 font-black p-0.5 px-3 text-gray-600'>DATE</div>
-              <div className='w-56 font-black p-0.5 px-3 text-gray-600'>MOP</div>
+          <div className='px-5 overflow-x-auto'>
+            <div className='flex items-center pb-3 min-w-[76rem]'>
+              <div className='w-36 shrink-0 font-black p-0.5 px-3.5 text-amber-700'>PLASADA</div>
+              <div className='flex-1 min-w-32 font-black p-0.5 px-3 text-gray-600'>VERSUS</div>
+              <div className='w-28 shrink-0 font-black p-0.5 px-3 text-gray-600'>PARADA</div>
+              <div className='w-28 shrink-0 font-black p-0.5 px-3 text-gray-600'>AMOUNT</div>
+              <div className='w-24 shrink-0 font-black p-0.5 px-3 text-gray-600'>STATUS</div>
+              <div className='w-32 shrink-0 font-black p-0.5 px-3 text-gray-600'>DATE</div>
+              <div className='w-28 shrink-0 font-black p-0.5 px-3 text-gray-600'>MOP</div>
+              <div className='w-80 shrink-0 font-black p-0.5 px-3 text-gray-600'>ACTIONS</div>
             </div>
 
-            <div className='border rounded-sm w-full bg-amber-50/20'>
+            <div className='border rounded-sm min-w-[76rem] bg-amber-50/20'>
               <div className='flex divide-x divide-amber-200 w-full'>
                 <div className='w-36 shrink-0 p-3 px-3.5 font-bold bg-amber-50 text-amber-800 flex items-start gap-1.5'>
                   <FaPesoSign className='h-4 w-4 mt-0.5 shrink-0' />
@@ -469,40 +605,30 @@ export default function NotPaidList() {
 
                       return (
                         <div className='flex items-center divide-x divide-amber-200' key={x.id}>
-                          <div className='w-68 p-2 px-3 capitalize font-medium'>{x?.remarks || "--"}</div>
-                          <div className='w-28 p-2 px-3'>{paradaValue || "--"}</div>
-                          <div className='w-28 p-2 px-3 font-semibold text-amber-700'>
+                          <div className='flex-1 min-w-32 p-2 px-3 capitalize font-medium break-words'>{x?.remarks || "--"}</div>
+                          <div className='w-28 shrink-0 p-2 px-3'>{paradaValue || "--"}</div>
+                          <div className='w-28 shrink-0 p-2 px-3 font-semibold text-amber-700'>
                             {x?.amount || "--"}
                           </div>
-                          <div className='flex-1 min-w-32 p-2 px-3'>
+                          <div className='w-24 shrink-0 p-2 px-3'>
                             {isPaid ? (
                               <span className='font-semibold uppercase text-emerald-600'>{x.mop}</span>
                             ) : (
                               <span className='font-semibold text-orange-600'>Unpaid</span>
                             )}
                           </div>
-                          <div className='w-48 p-2 px-3 text-gray-500'>
+                          <div className='w-32 shrink-0 p-2 px-3 text-gray-500'>
                             {dayjs(x?.date).isValid() ? dayjs(x?.date).format("MMM DD, YYYY hh:mm A") : "--"}
                           </div>
-                          <div className='w-56 p-1.5 flex items-center gap-2'>
+                          <div className='w-28 shrink-0 p-1.5'>
                             <Payment
                               className=''
                               portal
                               mop={x?.mop}
                               onPayClick={(type) => handlePaymentSelect(x, type)}
                             />
-                            {isPaid && (
-                              <Button
-                                variant={"destructive"}
-                                size={"sm"}
-                                className={"cursor-pointer"}
-                                onClick={() => handleRemovePending(x)}
-                              >
-                                <FaTrash className='h-4 w-4' />
-                                <div>Remove</div>
-                              </Button>
-                            )}
                           </div>
+                          {renderActions(x)}
                         </div>
                       );
                     })}
@@ -526,18 +652,19 @@ export default function NotPaidList() {
 
         {myResult?.length > 0 && (
           <>
-            <div className='px-5 flex flex-col'>
-              <div className='flex items-center pb-5 w-full'>
-                <div className='w-36 font-black p-0.5 px-3.5 text-gray-600'>NAME</div>
-                <div className='w-68 font-black p-0.5 px-3 text-gray-600'>ITEM</div>
-                <div className='w-20 font-black p-0.5 px-3 text-gray-600'>QTY</div>
-                <div className='w-28 font-black p-0.5 px-3 text-gray-600'>AMOUNT</div>
-                <div className='flex-1 min-w-40 font-black p-0.5 px-3 text-gray-600'>REMARKS</div>
-                <div className='w-48 font-black p-0.5 px-3 text-gray-600'>DATE</div>
-                <div className='w-56 font-black p-0.5 px-3 text-gray-600'>MOP</div>
+            <div className='px-5 overflow-x-auto'>
+              <div className='flex items-center pb-5 min-w-[76rem]'>
+                <div className='w-36 shrink-0 font-black p-0.5 px-3.5 text-gray-600'>NAME</div>
+                <div className='w-44 shrink-0 font-black p-0.5 px-3 text-gray-600'>ITEM</div>
+                <div className='w-16 shrink-0 font-black p-0.5 px-3 text-gray-600'>QTY</div>
+                <div className='w-28 shrink-0 font-black p-0.5 px-3 text-gray-600'>AMOUNT</div>
+                <div className='flex-1 min-w-28 font-black p-0.5 px-3 text-gray-600'>REMARKS</div>
+                <div className='w-32 shrink-0 font-black p-0.5 px-3 text-gray-600'>DATE</div>
+                <div className='w-28 shrink-0 font-black p-0.5 px-3 text-gray-600'>MOP</div>
+              <div className='w-80 shrink-0 font-black p-0.5 px-3 text-gray-600'>ACTIONS</div>
               </div>
 
-              <div className='border divide-y flex flex-col w-full'>
+              <div className='border divide-y flex flex-col min-w-[76rem]'>
                 {myResult?.map((item, key) => {
                   return (
                     <div className='w-full drop-shadow-accent' key={key}>
@@ -551,7 +678,7 @@ export default function NotPaidList() {
                               ?.sort((a, b) => (a?.date || "")?.localeCompare(b.date))
                               ?.map((x, key) => (
                                 <div className='flex items-center divide-x ' key={key}>
-                                  <div className='w-68 p-2 px-3'>
+                                  <div className='w-44 shrink-0 p-2 px-3 break-words'>
                                     {(() => {
                                       const exists = !isEmpty(
                                         inventoryOpts?.find((xx) => xx?.value === x?.item),
@@ -566,9 +693,9 @@ export default function NotPaidList() {
                                       return "--";
                                     })()}
                                   </div>
-                                  <div className='w-20 p-2 px-3'>{x?.quantity || "--"}</div>
-                                  <div className='w-28 p-2 px-3'>{x?.amount}</div>
-                                  <div className='flex-1 min-w-40 p-2 px-3'>
+                                  <div className='w-16 shrink-0 p-2 px-3'>{x?.quantity || "--"}</div>
+                                  <div className='w-28 shrink-0 p-2 px-3'>{x?.amount}</div>
+                                  <div className='flex-1 min-w-28 p-2 px-3 break-words'>
                                     {formatPendingRemarksWithMemberName(
                                       x?.remarks,
                                       x?.membership_user_name ||
@@ -576,44 +703,20 @@ export default function NotPaidList() {
                                           ?.membership_user_name,
                                     ) || "--"}
                                   </div>
-                                  <div className='w-48 p-2 px-3 text-gray-500'>
+                                  <div className='w-32 shrink-0 p-2 px-3 text-gray-500'>
                                     {dayjs(x?.date).isValid()
                                       ? dayjs(x?.date)?.format("MMM DD, YYYY hh:mm A")
                                       : "--"}
                                   </div>
-                                  <div className='w-56 p-1.5 flex items-center gap-2'>
+                                  <div className='w-28 shrink-0 p-1.5'>
                                     <Payment
                                       className=''
+                                      portal
                                       mop={x?.mop}
                                       onPayClick={(type) => handlePaymentSelect(x, type)}
                                     />
-
-                                    {(item?.name || "")?.toLowerCase()?.includes("table") && (
-                                      <Button
-                                        size={"xl"}
-                                        className='cursor-pointer'
-                                        onClick={async () => {
-                                          const res = await getTable(x?.id);
-                                          setCurrentView(res);
-                                          setIsViewOpen(!isViewOpen);
-                                        }}
-                                      >
-                                        View details
-                                      </Button>
-                                    )}
-
-                                    {x?.mop && x?.mop?.length > 0 && (
-                                      <Button
-                                        variant={"destructive"}
-                                        size={"sm"}
-                                        className={"cursor-pointer"}
-                                        onClick={() => handleRemovePending(x)}
-                                      >
-                                        <FaTrash className='h-4 w-4' />
-                                        <div>Remove</div>
-                                      </Button>
-                                    )}
                                   </div>
+                                  {renderActions(x)}
                                 </div>
                               ))}
                           </div>

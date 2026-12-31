@@ -4,15 +4,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
 import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "../tables/types";
 import { Badge } from "@/components/ui/badge";
-import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
+import { convertCurrency, createDateFilter, getTotalAmount } from "@/lib/utils";
 import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 import { DAILY_RESET_HOUR, SESSION_CONTEXT } from "@/app/provider";
+import { withRevenueDate } from "@/lib/table-pending";
 import dayjs from "dayjs";
 import { isEmpty } from "lodash";
 import { OTHER_ORDERS, PLASADA_LIST } from "@/app/constants";
 import { Button } from "@/components/ui/button";
 import { IoWarning } from "react-icons/io5";
-import DailyReport from "./details";
+import DailyReport, { type DayRecords } from "./details";
 
 const readStorageList = async <T,>(key: string): Promise<T[]> => {
   const value = await storage.getItem<unknown>(key);
@@ -22,6 +23,16 @@ const readStorageList = async <T,>(key: string): Promise<T[]> => {
     return [];
   }
   return value.filter((item) => item !== null && typeof item === "object") as T[];
+};
+
+const EMPTY_DAY: DayRecords = {
+  orders: [],
+  expenses: [],
+  remarks: [],
+  plasada: [],
+  tableHistory: [],
+  pendingPayment: [],
+  lockerPayments: [],
 };
 
 export default function RevenueList() {
@@ -68,59 +79,37 @@ export default function RevenueList() {
   }, []);
 
   const dateArrayMemo = React.useMemo(() => {
+    const getRemarks = createDateFilter(remarks, "date");
+    const getOrders = createDateFilter(orders, "date");
+    const getExpenses = createDateFilter(
+      expenses.filter((expense) => !expense?.is_all),
+      "date",
+    );
+    const getTableHistory = createDateFilter(
+      tableHistory.filter((record) => record.status === "Timed out"),
+      "in",
+    );
+    const getPendingPayment = createDateFilter(
+      withRevenueDate(
+        pendingPayment.filter((payment) => !payment?.mop || payment.mop.trim().length === 0),
+        tableHistory,
+      ),
+      "revenue_date",
+    );
+    const getPlasada = createDateFilter(plasada, "date");
+    const getLockerPayments = createDateFilter(lockerPayments, "date");
+
     return dateArray
       ?.map((item) => ({
         ...item,
         items: {
-          remarks: filterObject({
-            filterDate: true,
-            object: remarks,
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "date",
-          }),
-          orders: filterObject({
-            filterDate: true,
-            object: orders,
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "date",
-          }),
-          expenses: filterObject({
-            filterDate: true,
-            object: expenses?.filter((x) => !x?.is_all),
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "date",
-          }),
-          tableHistory: filterObject({
-            filterDate: true,
-            object: tableHistory?.filter((record) => record.status === "Timed out"),
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "in",
-          }),
-          pendingPayment: filterObject({
-            filterDate: true,
-            object: pendingPayment.filter((payment) => !payment?.mop || payment.mop.trim().length === 0),
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "date",
-          }),
-          plasada: filterObject({
-            filterDate: true,
-            object: plasada,
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "date",
-          }),
-          lockerPayments: filterObject({
-            filterDate: true,
-            object: lockerPayments,
-            filter_from: dayjs(item?.dateStringFrom),
-            filter_to: dayjs(item?.dateStringTo),
-            propertyName: "date",
-          }),
+          remarks: getRemarks(item.dateStringFrom, item.dateStringTo),
+          orders: getOrders(item.dateStringFrom, item.dateStringTo),
+          expenses: getExpenses(item.dateStringFrom, item.dateStringTo),
+          tableHistory: getTableHistory(item.dateStringFrom, item.dateStringTo),
+          pendingPayment: getPendingPayment(item.dateStringFrom, item.dateStringTo),
+          plasada: getPlasada(item.dateStringFrom, item.dateStringTo),
+          lockerPayments: getLockerPayments(item.dateStringFrom, item.dateStringTo),
         },
       }))
       ?.filter(
@@ -133,7 +122,7 @@ export default function RevenueList() {
           x?.items?.plasada?.length > 0 ||
           x?.items?.lockerPayments?.length > 0,
       )
-      ?.sort((a, b) => dayjs(b?.dateStringFrom2).diff(dayjs(a?.dateStringFrom2)));
+      ?.sort((a, b) => b.dateStringFrom.valueOf() - a.dateStringFrom.valueOf());
   }, [dateArray, expenses, lockerPayments, orders, pendingPayment, plasada, remarks, tableHistory]);
 
   React.useEffect(() => {
@@ -176,7 +165,9 @@ export default function RevenueList() {
   const [isOpen, setIsOpen] = React.useState(false);
 
   const [isViewOpen, setIsViewOpen] = React.useState(false);
-  const [currentView, setCurrentView] = React.useState({});
+  const [viewDay, setViewDay] = React.useState<dayjs.Dayjs | null>(null);
+  // Read from the live list so an edit shows at once. A day whose last record was deleted has no row left.
+  const viewRecords = dateArrayMemo.find((day) => viewDay && day.dateStringFrom.isSame(viewDay))?.items ?? EMPTY_DAY;
   return (
     <Card className='pt-0'>
       {isOpen && (
@@ -232,21 +223,22 @@ export default function RevenueList() {
         </div>
       )}
 
-      {isViewOpen && (
+      {isViewOpen && viewDay && (
         <div
-          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 max-h-screen overflow-scroll pt-60'
+          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 max-h-screen overflow-scroll py-10 px-4'
           onClick={() => {
             setIsViewOpen((prevState) => !prevState);
           }}
         >
           <Card
-            className='p-5 cursor-default'
+            className='p-5 cursor-default w-full max-w-[100rem]'
             onClick={(e) => {
               e.stopPropagation();
             }}
           >
+            <div className='text-2xl font-bold'>{viewDay.format("ddd, MMM D, YYYY")}</div>
             <div className='text-base pb-5'>
-              <DailyReport data={currentView} />
+              <DailyReport data={viewRecords} dayStart={viewDay} />
             </div>
 
             <div className='flex gap-2'>
@@ -330,7 +322,7 @@ export default function RevenueList() {
                       <Button
                         onClick={() => {
                           setIsViewOpen(!isViewOpen);
-                          setCurrentView(item?.items);
+                          setViewDay(item.dateStringFrom);
                         }}
                         className={"cursor-pointer"}
                       >

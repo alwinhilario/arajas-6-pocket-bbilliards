@@ -17,7 +17,7 @@ import storage, { updateStorageItem } from "@/lib/localforage";
 import TableTransfer from "./table-transfer";
 import Payment from "../payment";
 import { isEmpty } from "lodash";
-import { convertCurrency } from "@/lib/utils";
+import { convertCurrency, getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import { IoClose } from "react-icons/io5";
 import { getEffectiveOutTime, getTableDuration } from "./time-utils";
 import {
@@ -52,7 +52,7 @@ export default function Table({
   const [isOpenTransfer, setIsOpenTransfer] = React.useState(false);
   const [isCancel, setIsCancel] = React.useState(false);
 
-  const totalOthers = data?.others?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+  const totalOthers = getTotalAmount(data?.others);
 
   const currentTime = dayjs();
   const outTime = getEffectiveOutTime(data?.in || "", data?.out || "");
@@ -212,10 +212,7 @@ export default function Table({
                 rewards: getTableMembershipRewards(updatedTable),
               });
 
-              const totalOthers = updatedTable?.others?.reduce(
-                (acc, item) => acc + parseInt(item?.amount || "0"),
-                0,
-              );
+              const totalOthers = getTotalAmount(updatedTable?.others);
 
               const newTables = tables?.map((item) => {
                 if (item?.value === data?.value) {
@@ -248,10 +245,8 @@ export default function Table({
               timed_out_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
             };
 
-            const totalDue = Number.parseInt(timedOutTable?.amount || "0", 10) || 0;
-            const mopTotalAmount =
-              dataCb?.mop?.reduce((acc, item) => acc + (Number.parseInt(item?.amount || "0", 10) || 0), 0) ||
-              0;
+            const totalDue = parseAmount(timedOutTable?.amount);
+            const mopTotalAmount = getTotalAmount(dataCb?.mop);
             const isPaidAtTimeout = mopTotalAmount >= totalDue;
 
             let membershipSettled = false;
@@ -303,7 +298,7 @@ export default function Table({
                 name: timedOutTable?.label,
                 value: timedOutTable?.label,
                 item: "N/A",
-                amount: String(totalDue - mopTotalAmount),
+                amount: String(roundToCentavos(totalDue - mopTotalAmount)),
                 date: timedOutTable?.out || dayjs().format("YYYY/MM/DD HH:mm:ss"),
                 remarks: pendingRemarks,
                 mop: "",
@@ -448,8 +443,11 @@ export default function Table({
                 ? data?.others?.map((item, key) => (
                     <div className='flex gap-2 text-xs' key={key}>
                       <div>• </div>
-                      <div className='w-[120px] capitalize'>{item?.item}</div>
-                      <div className='font-bold'>{convertCurrency(parseInt(item?.amount || "0"), false)}</div>
+                      <div className='w-[120px] capitalize'>
+                        {item?.item}
+                        {Number(item?.quantity) > 1 ? ` x${item.quantity}` : ""}
+                      </div>
+                      <div className='font-bold'>{convertCurrency(parseAmount(item?.amount), false)}</div>
                     </div>
                   ))
                 : "--"}
@@ -457,7 +455,7 @@ export default function Table({
           </div>
           <div className='flex gap-2'>
             <div className='w-28'>Total Others</div>
-            <div className='font-bold'>{totalOthers > 0 ? `PHP ${totalOthers}.00` : "--"}</div>
+            <div className='font-bold'>{totalOthers > 0 ? convertCurrency(totalOthers) : "--"}</div>
           </div>
           <div className='flex gap-2'>
             <div className='w-28'>MOP</div>
@@ -465,7 +463,7 @@ export default function Table({
               {data?.mop?.some((x) => x?.amount?.length > 0)
                 ? data?.mop?.map((item, key) => (
                     <div key={key}>
-                      {item?.label} (PHP {item?.amount}.00)
+                      {item?.label} ({convertCurrency(parseAmount(item?.amount))})
                     </div>
                   ))
                 : "--"}
@@ -485,7 +483,7 @@ export default function Table({
           <div className='flex items-center justify-between gap-0.5 font-semibold'>
             <div className='w-40'>Total Amount</div>
             <div className='text-green-500 text-2xl font-bold'>
-              {parseInt(data?.amount) > 0 ? `PHP ${parseInt(`${data?.amount || "0"}`)}.00` : "--"}
+              {parseAmount(data?.amount) > 0 ? convertCurrency(parseAmount(data?.amount)) : "--"}
             </div>
           </div>
 
@@ -523,10 +521,7 @@ export default function Table({
                             rewards: getTableMembershipRewards(data),
                           });
 
-                          const totalOthers = data?.others?.reduce(
-                            (acc, item) => acc + parseInt(item?.amount || "0"),
-                            0,
-                          );
+                          const totalOthers = getTotalAmount(data?.others);
 
                           const newTables = tables?.map((item) => {
                             if (item?.value === data?.value) {

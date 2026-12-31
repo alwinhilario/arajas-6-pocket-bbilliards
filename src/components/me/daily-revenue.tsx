@@ -5,9 +5,21 @@ import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "./tables/types";
 import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
+import { withRevenueDate } from "@/lib/table-pending";
 import dayjs from "dayjs";
 import isBetween from "dayjs/plugin/isBetween";
 dayjs.extend(isBetween);
+
+const REFRESH_INTERVAL = 10_000;
+const DAILY_STORAGE_KEYS = [
+  "other_orders",
+  "out_list",
+  "all_tables_list",
+  "pending_payment",
+  "plasada_list",
+  "remarks_list",
+  LOCKER_STORAGE_KEY,
+];
 
 export default function DailyRevenue() {
   const [orders, setOrders] = React.useState<TOtherOrdersOpts>([]);
@@ -20,14 +32,20 @@ export default function DailyRevenue() {
   const { value } = React.useContext(SESSION_CONTEXT);
 
   React.useEffect(() => {
+    let isStale = false;
     const load = async () => {
-      const orders = (await storage.getItem("other_orders")) as TOtherOrdersOpts;
-      const expenses = (await storage.getItem("out_list")) as TOutList;
-      const tableHistory = (await storage.getItem("all_tables_list")) as TTableOpts;
-      const pendingPayment = (await storage.getItem("pending_payment")) as TOtherOrdersOpts;
-      const plasada = (await storage.getItem("plasada_list")) as TOutList;
-      const remarks = (await storage.getItem("remarks_list")) as TOutList;
-      const lockers = (await storage.getItem<TLockerList>(LOCKER_STORAGE_KEY)) || [];
+      const [orders, expenses, tableHistory, pendingPayment, plasada, remarks, lockers] = (await Promise.all(
+        DAILY_STORAGE_KEYS.map((key) => storage.getItem(key)),
+      )) as [
+        TOtherOrdersOpts,
+        TOutList,
+        TTableOpts,
+        TOtherOrdersOpts,
+        TOutList,
+        TOutList,
+        TLockerList | null,
+      ];
+      if (isStale) return;
 
       setRemarks(
         filterObject({
@@ -63,12 +81,15 @@ export default function DailyRevenue() {
       );
       setPendingPayment(
         filterObject({
-          object: (Array.isArray(pendingPayment) ? pendingPayment : []).filter(
-            (item) => !item?.mop || item.mop.trim().length === 0,
+          object: withRevenueDate(
+            (Array.isArray(pendingPayment) ? pendingPayment : []).filter(
+              (item) => !item?.mop || item.mop.trim().length === 0,
+            ),
+            tableHistory,
           ),
           filter_from: value?.date?.date_from,
           filter_to: value?.date?.date_to,
-          propertyName: "date",
+          propertyName: "revenue_date",
         }),
       );
       setPlasada(
@@ -81,7 +102,7 @@ export default function DailyRevenue() {
       );
       setLockerPayments(
         filterObject({
-          object: flattenLockerPayments(lockers),
+          object: flattenLockerPayments(lockers || []),
           filter_from: value?.date?.date_from,
           filter_to: value?.date?.date_to,
           propertyName: "date",
@@ -89,11 +110,14 @@ export default function DailyRevenue() {
       );
     };
 
-    const t = setInterval(() => {
-      load();
-    }, 1000);
+    void load();
+    const unsubscribe = onStorageChange(DAILY_STORAGE_KEYS, () => void load());
+    // Changes made in another tab do not send an event here.
+    const t = setInterval(() => void load(), REFRESH_INTERVAL);
 
     return () => {
+      isStale = true;
+      unsubscribe();
       clearInterval(t);
     };
   }, [value?.date?.date_from, value?.date?.date_to]);

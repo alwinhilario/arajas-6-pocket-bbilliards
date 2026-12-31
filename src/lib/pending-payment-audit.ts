@@ -15,7 +15,7 @@ export const recordPaidPendingPayments = async (payments: TOtherOrdersOpts) => {
   await updateStorageItem<TPaidPendingPaymentList>(
     PAID_PENDING_PAYMENT_STORAGE_KEY,
     (current) => {
-      const recordedIds = new Set(current.map((payment) => payment.id));
+      const recordedIds = new Set(current.filter((payment) => !payment.settled).map((payment) => payment.id));
       return [...current, ...paidPayments.filter((payment) => !recordedIds.has(payment.id))];
     },
     [],
@@ -27,7 +27,19 @@ export const removePaidPendingPaymentAudit = async (paymentId: string) => {
 
   await updateStorageItem<TPaidPendingPaymentList>(
     PAID_PENDING_PAYMENT_STORAGE_KEY,
-    (current) => current.filter((payment) => payment.id !== paymentId),
+    (current) => current.filter((payment) => payment.id !== paymentId || payment.settled),
+    [],
+  );
+};
+
+// Closes earlier payments for a record so a new balance on it can be paid and recorded separately.
+export const settlePaidPendingPaymentAudit = async (paymentId: string) => {
+  if (!paymentId) return;
+
+  await updateStorageItem<TPaidPendingPaymentList>(
+    PAID_PENDING_PAYMENT_STORAGE_KEY,
+    (current) =>
+      current.map((payment) => (payment.id === paymentId ? { ...payment, settled: true } : payment)),
     [],
   );
 };

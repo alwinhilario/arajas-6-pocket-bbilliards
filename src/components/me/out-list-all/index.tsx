@@ -6,7 +6,9 @@ import { OUT_LIST } from "@/app/constants";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import dayjs from "dayjs";
+import { convertCurrency, getTotalAmount } from "@/lib/utils";
 import { FaPlus } from "react-icons/fa";
+import DayGroups from "../day-groups";
 
 export default function OutListAll() {
   const [otherOrders, setOtherOrders] = React.useState<TOutList>([]);
@@ -14,13 +16,13 @@ export default function OutListAll() {
   React.useEffect(() => {
     const load = async () => {
       const item = (await storage.getItem<TOutList>("out_list")) || OUT_LIST;
-      setOtherOrders([...item].sort((a, b) => dayjs(b?.date).diff(dayjs(a?.date))));
+      setOtherOrders(item);
     };
 
     void load();
     return onStorageChange("out_list", (key, value) => {
       if (Array.isArray(value)) {
-        setOtherOrders([...(value as TOutList)].sort((a, b) => dayjs(b?.date).diff(dayjs(a?.date))));
+        setOtherOrders(value as TOutList);
       } else {
         void load();
       }
@@ -28,7 +30,7 @@ export default function OutListAll() {
   }, []);
 
   const filtered = otherOrders?.filter((x) => x?.is_all);
-  const totalAmount = filtered?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+  const totalAmount = getTotalAmount(filtered);
 
   const updateExpense = (id: string | undefined, changes: Partial<TOutList[number]>) => {
     if (!id) return;
@@ -183,13 +185,14 @@ export default function OutListAll() {
 
         {filtered?.length > 0 && (
           <>
-            <div className='max-h-80 overflow-auto'>
-              <div className='space-y-1'>
-                {filtered?.map((item, key) => (
-                  <div className='flex min-w-max gap-2' key={key}>
+            <div className='max-h-[40rem] overflow-y-auto'>
+              <DayGroups
+                items={filtered}
+                renderItem={(item) => (
+                  <>
                     <Input
                       placeholder='Label'
-                      className='w-40'
+                      aria-label='Expense label'
                       value={item?.label}
                       onChange={(v) => {
                         updateExpense(item.id, { label: v.target.value });
@@ -197,7 +200,8 @@ export default function OutListAll() {
                     />
                     <Input
                       placeholder='Amount'
-                      className='w-40'
+                      aria-label='Expense amount'
+                      className='w-40 shrink-0'
                       value={item?.amount}
                       type='number'
                       onChange={(v) => {
@@ -206,14 +210,12 @@ export default function OutListAll() {
                     />
                     <Input
                       placeholder='Remarks...'
-                      className='w-60'
+                      aria-label='Expense remarks'
                       value={item?.remarks}
                       onChange={(v) => {
                         updateExpense(item.id, { remarks: v.target.value });
                       }}
                     />
-                    <Input placeholder='Date' className='w-48' value={item?.date} disabled />
-
                     <Button
                       size={"xl"}
                       variant='destructive'
@@ -228,14 +230,14 @@ export default function OutListAll() {
                     >
                       <span>Remove</span>
                     </Button>
-                  </div>
-                ))}
-              </div>
+                  </>
+                )}
+              />
             </div>
             <div className='flex flex-col gap-0.5 font-semibold'>
               <div className='w-40'>Total Expenses</div>
               <div className='text-green-500 text-2xl font-bold'>
-                {totalAmount > 0 ? `PHP ${`${totalAmount}`}.00` : "PHP 0.00"}
+                {convertCurrency(totalAmount)}
               </div>
             </div>
           </>

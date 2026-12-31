@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import dayjs from "dayjs";
 import { FaPlus } from "react-icons/fa";
-import { filterObject } from "@/lib/utils";
+import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 
 export default function OutList() {
@@ -37,7 +37,7 @@ export default function OutList() {
     propertyName: "date",
   });
 
-  const totalAmount = filtered?.reduce((acc, item) => acc + parseInt(item?.amount || "0"), 0);
+  const totalAmount = getTotalAmount(filtered);
 
   const updateExpense = (id: string | undefined, changes: Partial<TOutList[number]>) => {
     if (!id) return;
@@ -241,7 +241,7 @@ export default function OutList() {
             <div className='flex flex-col gap-0.5 font-semibold'>
               <div className='w-40'>Total Expenses</div>
               <div className='text-green-500 text-2xl font-bold'>
-                {totalAmount > 0 ? `PHP ${`${totalAmount}`}.00` : "PHP 0.00"}
+                {convertCurrency(totalAmount)}
               </div>
             </div>
           </>

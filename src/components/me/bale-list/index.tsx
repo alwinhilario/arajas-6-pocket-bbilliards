@@ -6,9 +6,9 @@ import { FaPlus } from "react-icons/fa";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { convertCurrency } from "@/lib/utils";
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
+import DayGroups from "../day-groups";
 import type { TBaleEntry, TBaleList } from "../tables/types";
 import {
   Dialog,
@@ -20,11 +20,6 @@ import {
 } from "@/components/ui/dialog";
 
 const STORAGE_KEY = "bale_list";
-
-const toDateInput = (date: string) => {
-  const parsedDate = dayjs(date);
-  return parsedDate.isValid() ? parsedDate.format("YYYY-MM-DDTHH:mm") : "";
-};
 
 export default function BaleList() {
   const [items, setItems] = React.useState<TBaleList>([]);
@@ -176,71 +171,49 @@ export default function BaleList() {
         </div>
       )}
 
-      <div className='overflow-x-auto'>
-        <Table>
-          <TableHeader>
-            <TableRow className='font-bold px-2 text-gray-600'>
-              <TableHead className='font-bold px-2 bg-gray-100'>Name</TableHead>
-              <TableHead className='font-bold px-2 bg-gray-100'>Amount</TableHead>
-              <TableHead className='font-bold px-2 bg-gray-100'>Remarks</TableHead>
-              <TableHead className='font-bold px-2 bg-gray-100'>Date &amp; time</TableHead>
-              <TableHead className='font-bold px-2 bg-gray-100'></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((item) => (
-              <TableRow key={item.id}>
-                <TableCell>
-                  <Input
-                    aria-label='Bale name'
-                    value={item.name}
-                    onChange={(event) => updateItem(item.id, { name: event.target.value })}
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    aria-label='Bale amount'
-                    className='min-w-28 text-right'
-                    type='number'
-                    min='0'
-                    value={item.amount}
-                    onChange={(event) => updateItem(item.id, { amount: event.target.value })}
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    aria-label='Bale remarks'
-                    value={item.remarks}
-                    onChange={(event) => updateItem(item.id, { remarks: event.target.value })}
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    aria-label='Bale date and time'
-                    className='min-w-56'
-                    type='datetime-local'
-                    value={toDateInput(item.date)}
-                    disabled
-                  />
-                </TableCell>
-
-                <TableCell>
-                  <Button variant='destructive' onClick={() => setItemToRemove(item)}>
-                    Remove
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-            {items.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} className='py-8 text-center text-muted-foreground'>
-                  No bale entries found.
-                </TableCell>
-              </TableRow>
+      {items.length > 0 ? (
+        <div className='max-h-[40rem] overflow-y-auto'>
+          <DayGroups
+            byCutoff
+            items={items}
+            renderItem={(item) => (
+              <>
+                <Input
+                  placeholder='Name'
+                  aria-label='Bale name'
+                  value={item.name}
+                  onChange={(event) => updateItem(item.id, { name: event.target.value })}
+                />
+                <Input
+                  placeholder='Amount'
+                  aria-label='Bale amount'
+                  className='w-40 shrink-0'
+                  type='number'
+                  min='0'
+                  value={item.amount}
+                  onChange={(event) => updateItem(item.id, { amount: event.target.value })}
+                />
+                <Input
+                  placeholder='Remarks...'
+                  aria-label='Bale remarks'
+                  value={item.remarks}
+                  onChange={(event) => updateItem(item.id, { remarks: event.target.value })}
+                />
+                <Button
+                  size='xl'
+                  variant='destructive'
+                  className='w-20 font-bold cursor-pointer'
+                  onClick={() => setItemToRemove(item)}
+                >
+                  Remove
+                </Button>
+              </>
             )}
-          </TableBody>
-        </Table>
-      </div>
+          />
+        </div>
+      ) : (
+        <div className='py-8 text-center text-muted-foreground'>No bale entries found.</div>
+      )}
       <div className='font-bold text-blue-500 text-xl'>Total Bale: -{convertCurrency(total, false)}</div>
     </Card>
   );
