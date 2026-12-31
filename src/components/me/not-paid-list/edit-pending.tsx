@@ -1,6 +1,4 @@
 import React from "react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { InputSelect } from "@/components/ui/input-select";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
@@ -11,6 +9,7 @@ import { syncOrderItemChange } from "@/lib/order-pending";
 import { computePlasadaAmount, syncPlasadaItemChange } from "@/lib/plasada-pending";
 import { parseAmount } from "@/lib/utils";
 import { computeAmountForQuantity, computeOrderAmount } from "../other-orders/order-utils";
+import { Field, FormButtons, FormError, Modal } from "../shared/modal";
 import type { TInventoryList, TOptions, TOtherOrdersOpts, TOtherOrdersOptsData, TOutList } from "../tables/types";
 
 interface IProps {
@@ -110,26 +109,17 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
   const isOrder = !entry.is_plasada && !entry.is_table;
 
   return (
-    <div
-      className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-20 overflow-auto'
-      onClick={onClose}
+    <Modal
+      size='sm'
+      title={`Edit ${entry.is_plasada ? "Plasada" : entry.is_table ? entry.name || "Table" : "Order"}`}
+      closeOnBackdrop={false}
+      onClose={onClose}
+      footer={<FormButtons isSaving={isSaving} onClose={onClose} onSave={() => void save()} />}
     >
-      <Card
-        role='dialog'
-        aria-modal='true'
-        aria-label='Edit pending payment'
-        className='p-5 cursor-default w-[420px]'
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className='space-y-3'>
-          <div className='text-2xl font-bold'>
-            Edit {entry.is_plasada ? "Plasada" : entry.is_table ? entry.name || "Table" : "Order"}
-          </div>
-
+      <div className='space-y-3'>
           {isOrder && (
             <>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Name</div>
+              <Field label='Name'>
                 <InputSelect
                   placeholder='Name'
                   className='capitalize'
@@ -138,9 +128,8 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
                   allowCreate={false}
                   onValueChange={(name) => change({ name })}
                 />
-              </div>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Product Name</div>
+              </Field>
+              <Field label='Item'>
                 <InputSelect
                   value={form.item}
                   options={itemOptions}
@@ -150,9 +139,8 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
                     change({ item, quantity, amount: computeOrderAmount(inventoryOpts, item, quantity, form.amount) });
                   }}
                 />
-              </div>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Quantity</div>
+              </Field>
+              <Field label='Quantity'>
                 <QuantityStepper
                   value={form.quantity}
                   onChange={(quantity) =>
@@ -169,23 +157,21 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
                     }))
                   }
                 />
-              </div>
+              </Field>
             </>
           )}
 
           {entry.is_plasada && (
             <>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Versus</div>
+              <Field label='Versus'>
                 <Input
                   aria-label='Versus'
                   className='capitalize'
                   value={form.remarks}
                   onChange={(event) => change({ remarks: event.target.value })}
                 />
-              </div>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Parada</div>
+              </Field>
+              <Field label='Parada'>
                 <Input
                   aria-label='Parada'
                   type='number'
@@ -194,47 +180,31 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
                     change({ parada: event.target.value, amount: computePlasadaAmount(event.target.value) })
                   }
                 />
-              </div>
+              </Field>
             </>
           )}
 
-          <div className='space-y-1'>
-            <div className='font-semibold'>Amount</div>
+          <Field label='Amount'>
             <Input
               aria-label='Amount'
               type='number'
               value={form.amount}
               onChange={(event) => change({ amount: event.target.value })}
             />
-          </div>
+          </Field>
 
           {!entry.is_plasada && (
-            <div className='space-y-1'>
-              <div className='font-semibold'>Remarks</div>
+            <Field label='Remarks'>
               <Textarea
                 aria-label='Remarks'
                 value={form.remarks}
                 onChange={(event) => change({ remarks: event.target.value })}
               />
-            </div>
+            </Field>
           )}
 
-          {error && (
-            <p role='alert' className='text-sm font-semibold text-red-600'>
-              {error}
-            </p>
-          )}
-
-          <div className='flex gap-2 pt-3'>
-            <Button size='xl' className='cursor-pointer flex-1' disabled={isSaving} onClick={() => void save()}>
-              Save
-            </Button>
-            <Button size='xl' variant='outline' className='cursor-pointer flex-1' onClick={onClose}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Card>
-    </div>
+          <FormError>{error}</FormError>
+      </div>
+    </Modal>
   );
 }

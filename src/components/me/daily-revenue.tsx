@@ -1,11 +1,12 @@
 import React from "react";
-import { Card } from "../ui/card";
 import storage, { onStorageChange } from "@/lib/localforage";
-import { convertCurrency, filterObject, getTotalAmount } from "@/lib/utils";
+import { filterObject, getTotalAmount } from "@/lib/utils";
 import { SESSION_CONTEXT } from "@/app/provider";
 import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "./tables/types";
 import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 import { withRevenueDate } from "@/lib/table-pending";
+import { DailyBreakdown, type DailyTotals } from "./shared/daily-totals";
+import { Section } from "./shared/section";
 import dayjs from "dayjs";
 import isBetween from "dayjs/plugin/isBetween";
 dayjs.extend(isBetween);
@@ -21,13 +22,19 @@ const DAILY_STORAGE_KEYS = [
   LOCKER_STORAGE_KEY,
 ];
 
-export default function DailyRevenue() {
+export interface DailyRevenueData {
+  totals: DailyTotals;
+  remarks: TOutList;
+}
+
+/** Today's money, kept up to date while the app is open. */
+export function useDailyRevenue(): DailyRevenueData {
   const [orders, setOrders] = React.useState<TOtherOrdersOpts>([]);
   const [expenses, setExpenses] = React.useState<TOutList>([]);
   const [tableHistory, setTableHistory] = React.useState<TTableOpts>([]);
   const [pendingPayment, setPendingPayment] = React.useState<TOtherOrdersOpts>([]);
-  const [plasada, setPlasada] = React.useState<TOutList>();
-  const [remarks, setRemarks] = React.useState<TOutList>();
+  const [plasada, setPlasada] = React.useState<TOutList>([]);
+  const [remarks, setRemarks] = React.useState<TOutList>([]);
   const [lockerPayments, setLockerPayments] = React.useState<TLockerPaymentRecord[]>([]);
   const { value } = React.useContext(SESSION_CONTEXT);
 
@@ -122,85 +129,41 @@ export default function DailyRevenue() {
     };
   }, [value?.date?.date_from, value?.date?.date_to]);
 
-  const totalLocker = getTotalAmount(lockerPayments);
-  const totalAmount =
-    getTotalAmount(plasada) + getTotalAmount(orders) + getTotalAmount(tableHistory) + totalLocker;
-  const totalExpenses = getTotalAmount(expenses);
-  const totalPendingPayments = getTotalAmount(pendingPayment);
-  const totalPlasada = getTotalAmount(plasada);
+  return {
+    totals: {
+      tables: getTotalAmount(tableHistory),
+      orders: getTotalAmount(orders),
+      plasada: getTotalAmount(plasada),
+      locker: getTotalAmount(lockerPayments),
+      pending: getTotalAmount(pendingPayment),
+      expenses: getTotalAmount(expenses),
+    },
+    remarks: (remarks || []).filter((item) => item?.label || item?.remarks),
+  };
+}
 
+export function DailyRemarks({ remarks }: { remarks: TOutList }) {
+  if (remarks.length === 0) return null;
   return (
-    <Card className='p-8 border-2 border-black border-dashed '>
-      <div className='text-xl font-bold'>Daily Revenue</div>
+    <div className='border-t pt-3'>
+      <h3 className='font-bold'>Remarks</h3>
+      <ul>
+        {remarks.map((item, index) => (
+          <li key={item.id || index} className='flex gap-3 py-1'>
+            <span className='w-32 shrink-0 font-semibold uppercase'>{item.label}</span>
+            <span>{item.remarks}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
-      <div className='flex items-start gap-2 divide-x text-base'>
-        <div className='space-y-1 py-2'>
-          <div className='flex items-center gap-2'>
-            <div className='w-68'>Total Table Rates</div>
-            <div className='pr-7 font-semibold'>{convertCurrency(getTotalAmount(tableHistory))}</div>
-          </div>
-
-          <div className='flex items-center gap-2'>
-            <div className='w-68'>Total Orders (Others) </div>
-            <div className='pr-7 font-semibold'>{convertCurrency(getTotalAmount(orders))}</div>
-          </div>
-
-          <div className='flex items-center gap-2'>
-            <div className='w-68'>Plasada</div>
-            <div className='pr-7 font-semibold'>{convertCurrency(totalPlasada)}</div>
-          </div>
-
-          <div className='flex items-center gap-2'>
-            <div className='w-68'>Locker</div>
-            <div className='pr-7 font-semibold'>{convertCurrency(totalLocker)}</div>
-          </div>
-
-          <div className='flex flex-col gap-0.5'>
-            <div className='w-40'>Total Amount</div>
-            <div className='text-3xl font-black'>{convertCurrency(totalAmount)}</div>
-          </div>
-
-          <div className='py-3'>
-            <hr />
-          </div>
-
-          <div className='flex items-center gap-2'>
-            <div className='w-68'>Pending Payments Daily</div>
-            <div className='pr-7 font-semibold text-yellow-600/70'>
-              {convertCurrency(totalPendingPayments)}
-            </div>
-          </div>
-          <div className='flex items-center gap-2'>
-            <div className='w-68 '>Expenses Daily</div>
-            <div className='pr-7 text-yellow-600/70 font-semibold'>{convertCurrency(totalExpenses)}</div>
-          </div>
-
-          <div className='py-3'>
-            <hr />
-          </div>
-
-          <div className='flex flex-col gap-0.5'>
-            <div className='w-40'>Total Daily Income</div>
-            <div className='text-4xl font-black text-green-600'>
-              {convertCurrency(totalAmount - totalPendingPayments - totalExpenses)}
-            </div>
-          </div>
-        </div>
-
-        <div className='pl-3'>
-          <div>Remarks</div>
-          <div>
-            {remarks?.length > 0 && remarks?.every((x) => x?.remarks && x?.label)
-              ? remarks?.map((x, y) => (
-                  <div className='flex items-center gap-2' key={y}>
-                    <div className='w-32 uppercase'>{x?.label}</div>
-                    <div>{x?.remarks}</div>
-                  </div>
-                ))
-              : "--"}
-          </div>
-        </div>
-      </div>
-    </Card>
+export default function DailyRevenue({ data }: { data: DailyRevenueData }) {
+  return (
+    <Section title="Today's Revenue" description='11 AM to 11 AM'>
+      <DailyBreakdown totals={data.totals} />
+      <DailyRemarks remarks={data.remarks} />
+    </Section>
   );
 }

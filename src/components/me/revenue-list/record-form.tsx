@@ -1,14 +1,13 @@
 import React from "react";
 import dayjs from "dayjs";
-import { NAME_OPTS, TABLE_OPTS } from "@/app/constants";
+import { INVENTORY_OPTS, NAME_OPTS, TABLE_OPTS } from "@/app/constants";
 import { DAILY_RESET_HOUR } from "@/app/provider";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { InputSelect } from "@/components/ui/input-select";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { Textarea } from "@/components/ui/textarea";
-import storage from "@/lib/localforage";
+import storage, { updateStorageItem } from "@/lib/localforage";
 import { getLockerCurrentDeadline, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 import {
   calculateTableRate,
@@ -29,8 +28,9 @@ import {
   saveRemark,
 } from "@/lib/revenue-records";
 import { convertCurrency, parseAmount } from "@/lib/utils";
-import { computeAmountForQuantity, computeOrderAmount } from "../other-orders/order-utils";
+import { capitalizeFirstLetter, computeAmountForQuantity, computeOrderAmount } from "../other-orders/order-utils";
 import Payment from "../payment";
+import { Field, FormButtons, FormError, Modal } from "../shared/modal";
 import { combineOutTime, getTableDuration } from "../tables/time-utils";
 import type {
   TInventoryList,
@@ -48,7 +48,8 @@ type Entry = TOutList[number];
 
 export type FormTarget =
   | { kind: "order"; record: TOtherOrdersOptsData | null; unpaid?: boolean }
-  | { kind: "expense" | "remark" | "plasada"; record: Entry | null }
+  | { kind: "expense"; record: Entry | null; isOverall?: boolean }
+  | { kind: "remark" | "plasada"; record: Entry | null }
   | { kind: "locker"; record: TLockerPaymentRecord | null }
   | { kind: "table"; record: null };
 
@@ -63,13 +64,6 @@ const TITLES = {
 
 const RECORD_DATE = "YYYY/MM/DD hh:mm A";
 const TABLE_DATE = "YYYY/MM/DD HH:mm:ss";
-
-const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className='space-y-1'>
-    <div className='font-semibold'>{label}</div>
-    {children}
-  </div>
-);
 
 /** A day runs from 11 AM to 11 AM, so an early hour belongs to the next calendar date. */
 const toDayTime = (dayStart: dayjs.Dayjs, time: string) => {
@@ -96,6 +90,7 @@ export default function RecordForm({
   onClose: () => void;
 }) {
   const { kind, record } = target;
+  const isOverall = target.kind === "expense" && Boolean(target.isOverall);
   const isUnpaid = target.kind === "order" && Boolean(target.unpaid);
   const values = (record || {}) as Partial<TOtherOrdersOptsData & Entry>;
   const originalTime = values.date ? dayjs(values.date).format("HH:mm") : "";
@@ -236,7 +231,9 @@ export default function RecordForm({
     } else {
       const base = { ...target.record, id, label: form.label, remarks: form.remarks, date: recordDate };
       if (target.kind === "remark") await saveRemark(base as Entry);
-      else if (target.kind === "expense") await saveExpense({ ...base, amount: form.amount });
+      else if (target.kind === "expense") {
+        await saveExpense({ ...base, amount: form.amount, ...(isOverall ? { is_all: true } : {}) }, !target.record);
+      }
       else {
         // Old plasada has no payment field and counts as paid; an empty one would turn it into a pending payment.
         const isOldRecord = target.record && target.record.mop === undefined && !form.mop;
@@ -264,27 +261,33 @@ export default function RecordForm({
     }
   };
 
-  const title = `${record ? "Edit" : "Add"} ${isUnpaid ? "Pending Payment" : TITLES[kind]}`;
+  const title = `${record ? "Edit" : "Add"} ${isUnpaid ? "Pending Payment" : isOverall ? "Overall Expense" : TITLES[kind]}`;
   const hasMop = !isUnpaid && kind !== "expense" && kind !== "remark";
 
-  return (
-    <div
-      className='fixed inset-0 z-50 flex cursor-pointer items-start justify-center overflow-auto bg-black/90 pt-10 pb-10'
-      onClick={onClose}
-    >
-      <Card
-        role='dialog'
-        aria-modal='true'
-        aria-label={title}
-        className='w-[420px] cursor-default p-5'
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className='space-y-3'>
-          <div>
-            <div className='text-2xl font-bold'>{title}</div>
-            <div className='text-sm text-muted-foreground'>For {dayStart.format("ddd, MMM D, YYYY")}</div>
-          </div>
+  const addName = async (text: string) => {
+    const label = capitalizeFirstLetter(text);
+    const id = dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS");
+    setNames(
+      await updateStorageItem<TOptions>("name_list", (current) => [...current, { id, label, value: label }], NAME_OPTS),
+    );
+  };
 
+  const addProduct = (text: string) => {
+    const id = dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS");
+    const product = { id, value: id, label: capitalizeFirstLetter(text), amount: "", total_stock: "", remaining: "", remarks: "" };
+    return updateStorageItem<TInventoryList>("inventory_list", (current) => [...current, product], INVENTORY_OPTS);
+  };
+
+  return (
+    <Modal
+      size='sm'
+      title={title}
+      description={`For ${dayStart.format("ddd, MMM D, YYYY")}`}
+      closeOnBackdrop={false}
+      onClose={onClose}
+      footer={<FormButtons isSaving={isSaving} onClose={onClose} onSave={() => void submit()} />}
+    >
+      <div className='space-y-3'>
           {kind === "order" && (
             <>
               <Field label='Name'>
@@ -293,15 +296,15 @@ export default function RecordForm({
                   className='capitalize'
                   value={form.name}
                   options={nameOptions}
-                  allowCreate={false}
+                  onAddClick={(text) => void addName(text)}
                   onValueChange={(name) => change({ name })}
                 />
               </Field>
-              <Field label='Product Name'>
+              <Field label='Item'>
                 <InputSelect
                   value={form.item}
                   options={itemOptions}
-                  allowCreate={false}
+                  onAddClick={(text) => void addProduct(text)}
                   onValueChange={(item) =>
                     change({ item, amount: computeOrderAmount(inventory, item, form.quantity, form.amount) })
                   }
@@ -436,13 +439,13 @@ export default function RecordForm({
                 onValueChange={(memberId) => change({ memberId, rewards: [] })}
               />
               {member && (
-                <div className='flex gap-2 pt-1'>
+                <div className='flex flex-wrap gap-2 pt-1'>
                   {rewardOptions.map(({ value, label, left }) => {
                     const isUsed = form.rewards.includes(value);
                     return (
                       <Button
                         key={value}
-                        size='lg'
+                        size='xl'
                         className='cursor-pointer'
                         variant={isUsed ? "default" : "outline"}
                         aria-pressed={isUsed}
@@ -480,10 +483,10 @@ export default function RecordForm({
           </Field>
 
           {hasMop && (
-            <Field label='Mode of Payment'>
-              <Payment className='' mop={form.mop} onPayClick={(mop) => change({ mop })} />
+            <Field label='Payment'>
+              <Payment mop={form.mop} onPayClick={(mop) => change({ mop })} />
               {!form.mop && kind !== "locker" && (
-                <div className='text-xs text-muted-foreground'>Without one, it goes to Pending Payment.</div>
+                <div className='pt-1 text-sm text-muted-foreground'>Unpaid goes to Pending Payment.</div>
               )}
             </Field>
           )}
@@ -491,22 +494,8 @@ export default function RecordForm({
             <div className='text-sm text-muted-foreground'>This is saved as an unpaid order for this day.</div>
           )}
 
-          {error && (
-            <p role='alert' className='text-sm font-semibold text-red-600'>
-              {error}
-            </p>
-          )}
-
-          <div className='flex gap-2 pt-3'>
-            <Button size='xl' className='flex-1 cursor-pointer' disabled={isSaving} onClick={() => void submit()}>
-              Save
-            </Button>
-            <Button size='xl' variant='outline' className='flex-1 cursor-pointer' onClick={onClose}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Card>
-    </div>
+          <FormError>{error}</FormError>
+      </div>
+    </Modal>
   );
 }

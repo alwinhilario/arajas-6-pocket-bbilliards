@@ -1,198 +1,124 @@
 "use client";
 
-import customParseFormat from "dayjs/plugin/customParseFormat";
-import duration from "dayjs/plugin/duration";
 import React from "react";
-import Image from "next/image";
-import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
-import clsx from "clsx";
 import dayjs from "dayjs";
-import { TOtherOrdersOpts, TTableOpts, TTableOptsData } from "./types";
-import { TABLE_OPTS } from "@/app/constants";
-import { MdEdit } from "react-icons/md";
-import { FaCalculator, FaExchangeAlt } from "react-icons/fa";
-import TableTimeout from "./table-timeout";
-import storage, { updateStorageItem } from "@/lib/localforage";
-import TableTransfer from "./table-transfer";
-import Payment from "../payment";
 import { isEmpty } from "lodash";
-import { convertCurrency, getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
-import { IoClose } from "react-icons/io5";
-import { getEffectiveOutTime, getTableDuration } from "./time-utils";
+import { ArrowLeftRight, Calculator, LogOut, Pencil, Play, X } from "lucide-react";
+import { TABLE_OPTS } from "@/app/constants";
+import storage, { updateStorageItem } from "@/lib/localforage";
 import {
   calculateTableRate,
   formatPendingRemarksWithMemberName,
   getTableMembershipRewards,
-  isWithinMemberPromoHours,
   settleMembershipForPaidTable,
 } from "@/lib/membership-rewards";
+import { cn, getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
+import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
+import { ConfirmModal } from "../shared/modal";
+import { formatRemaining, getTableStatus, STATUS_CLASSES } from "./table-status";
+import TableSummary from "./table-summary";
+import TableTimeout from "./table-timeout";
+import TableTransfer from "./table-transfer";
+import type { TOtherOrdersOpts, TTableOpts, TTableOptsData } from "./types";
 
-dayjs.extend(duration);
-dayjs.extend(customParseFormat);
+const BORDER_CLASSES = {
+  free: "",
+  open: "border-sky-300",
+  playing: "border-primary",
+  ending: "border-amber-400",
+  over: "border-red-500",
+};
 
 interface IProps {
   data: TTableOptsData;
   tables?: TTableOpts;
-  isView?: boolean;
-  setIsOpen?: React.Dispatch<React.SetStateAction<boolean>>;
-  setTables?: React.Dispatch<React.SetStateAction<TTableOpts>>;
-  setCurrentTable?: React.Dispatch<React.SetStateAction<TTableOptsData>>;
+  setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setTables: React.Dispatch<React.SetStateAction<TTableOpts>>;
+  setCurrentTable: React.Dispatch<React.SetStateAction<TTableOptsData>>;
 }
 
-export default function Table({
-  isView = false,
-  data,
-  setIsOpen,
-  setCurrentTable,
-  tables,
-  setTables,
-}: IProps) {
+export default function Table({ data, setIsOpen, setCurrentTable, tables, setTables }: IProps) {
   const [isOpenTimeout, setIsOpenTimeout] = React.useState(false);
   const [isOpenTransfer, setIsOpenTransfer] = React.useState(false);
   const [isCancel, setIsCancel] = React.useState(false);
 
-  const totalOthers = getTotalAmount(data?.others);
-
-  const currentTime = dayjs();
-  const outTime = getEffectiveOutTime(data?.in || "", data?.out || "");
-  const diff = outTime.diff(currentTime);
-  const d = dayjs.duration(diff);
-
-  // React.useEffect(() => {
-  //   setTables((prevState) => {
-  //     const y = prevState?.map((x) => {
-  //       if (x?.value === "table_4") {
-  //         return {
-  //           ...x,
-  //           // in: dayjs().subtract(1, "hour").format("YYYY/MM/DD HH:mm:ss"),
-  //           // out: "",
-  //           // table_rates: "",
-  //           // amount: "",
-  //           // is_open_time: true,
-  //         };
-  //       }
-
-  //       return x;
-  //     });
-
-  //     const ff = async () => {
-  //       await storage.setItem("tables", y);
-  //     };
-
-  //     ff();
-
-  //     return y;
-  //   });
-  // }, []);
-
-  const hours = React.useMemo(() => {
-    const d = getTableDuration(data?.in || "", data?.out || "");
-
-    let $v = "";
-
-    if (d.hours > 0) {
-      $v = `${d.hours} hour${d.hours !== 1 ? "s" : ""}`;
-
-      if (d.minutes !== 0) {
-        $v = $v.concat(` and ${d.minutes} minute${d.minutes !== 1 ? "s" : ""}`);
-      }
-    } else {
-      if (d.minutes !== 0) {
-        $v = $v.concat(` ${d.minutes} minute${d.minutes !== 1 ? "s" : ""}`);
-      }
-    }
-
-    return $v;
-  }, [data?.in, data?.out]);
-
-  const [remaining, setRemaining] = React.useState("");
-
+  const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
-    if (!data?.out) {
-      setRemaining("");
-      return;
-    }
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-    const updateTimer = () => {
-      const currentTime = dayjs();
-      const outTime = getEffectiveOutTime(data?.in || "", data?.out || "");
-      const diff = outTime.diff(currentTime);
-      const d = dayjs.duration(diff);
+  const { status, remainingMs } = getTableStatus(data, now);
+  const isInUse = status !== "free";
+  const openEdit = () => {
+    setCurrentTable(data);
+    setIsOpen(true);
+  };
 
-      setRemaining(
-        `${String(d.hours()).padStart(2, "0")}:${String(d.minutes()).padStart(2, "0")}:${String(d.seconds()).padStart(2, "0")}`,
-      );
-    };
+  const calculateOpenTime = async () => {
+    const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
+    const tableRate = calculateTableRate({
+      inValue: data.in,
+      outValue: currentTime,
+      isHappyHour: data?.is_happy_hour,
+      membershipUserId: data?.membership_user_id,
+      rewards: getTableMembershipRewards(data),
+    });
 
-    updateTimer();
-    const t = setInterval(updateTimer, 1000);
+    const totalOthers = getTotalAmount(data?.others);
 
-    return () => {
-      clearInterval(t);
-    };
-  }, [data?.out]);
+    const newTables = tables?.map((item) => {
+      if (item?.value === data?.value) {
+        return {
+          ...item,
+          out: currentTime,
+          amount:
+            tableRate > 0 || totalOthers > 0
+              ? `${(tableRate || 0) + (totalOthers || 0)}`
+              : "",
+          table_rates: `${tableRate}`,
+          id: data?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
+        };
+      }
+
+      return item;
+    });
+
+    await storage.setItem("tables", newTables);
+    setTables(newTables);
+  };
 
   return (
     <>
       {isCancel && (
-        <div
-          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-60'
-          onClick={() => {
-            setIsCancel((prevState) => !prevState);
+        <ConfirmModal
+          title={`Clear ${data.label}?`}
+          confirmLabel='Clear table'
+          onClose={() => setIsCancel(false)}
+          onConfirm={async () => {
+            const res = await storage.getItem<TTableOpts>("all_tables_list");
+            await storage.setItem(
+              "all_tables_list",
+              res?.filter((x) => x?.id !== data?.id),
+            );
+
+            const newTables = tables?.map((item) => {
+              const myTable = TABLE_OPTS?.find((x) => x?.value === data?.value);
+
+              if (item?.value === data?.value) {
+                return myTable;
+              }
+
+              return item;
+            });
+
+            await storage.setItem("tables", newTables);
+            setTables(newTables);
           }}
         >
-          <Card
-            className='p-5 cursor-default'
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <div className='text-base pb-5'>
-              <div>Are you sure you want to clear this Table?</div>
-            </div>
-
-            <div className='flex gap-2'>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                onClick={async () => {
-                  const res = await storage.getItem("all_tables_list");
-                  await storage.setItem(
-                    "all_tables_list",
-                    res?.filter((x) => x?.id !== data?.id),
-                  );
-
-                  const newTables = tables?.map((item) => {
-                    const myTable = TABLE_OPTS?.find((x) => x?.value === data?.value);
-
-                    if (item?.value === data?.value) {
-                      return myTable;
-                    }
-
-                    return item;
-                  });
-
-                  await storage.setItem("tables", newTables);
-                  setTables(newTables);
-                  setIsCancel(!isCancel);
-                }}
-              >
-                Confirm
-              </Button>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                variant={"outline"}
-                onClick={() => {
-                  setIsCancel(!isCancel);
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </Card>
-        </div>
+          The time and orders on this table are deleted and nothing is charged.
+        </ConfirmModal>
       )}
 
       {isOpenTimeout && (
@@ -361,265 +287,55 @@ export default function Table({
           }}
         />
       )}
+
       <Card
-        className={clsx("flex flex-col gap-3.5", {
-          "bg-yellow-100/60 border-yellow-500 border-2":
-            d.hours() <= 0 &&
-            d.minutes() < 15 &&
-            d.minutes() > 0 &&
-            (data?.in || data?.out) &&
-            !data?.is_open_time &&
-            !isView,
-          "bg-red-100/60 border-red-500 border-2":
-            d.hours() <= 0 && d.minutes() <= 0 && (data?.in || data?.out) && !data?.is_open_time && !isView,
-        })}
+        role='region'
+        aria-label={data.label}
+        className={cn("gap-3 p-4 text-base", isInUse ? "border-2" : "self-start", isInUse && BORDER_CLASSES[status])}
       >
-        <div className='flex items-center gap-2 p-5 pb-0 py-0'>
-          <div className='flex-1 text-2xl font-bold'>{data?.label}</div>
-
-          {!isView && (
-            <div className='text-sm'>
-              {data?.is_open_time ? (
-                <div className='font-bold text-yellow-600'>OPEN TIME</div>
-              ) : (
-                <>
-                  Remaining Time: <span className='font-semibold'>{remaining}</span>
-                </>
-              )}
-            </div>
-          )}
+        <div className='flex items-center gap-2'>
+          <h2 className='flex-1 text-xl font-bold'>{data.label}</h2>
+          <span className={cn("rounded-md border px-2 py-0.5 font-semibold tabular-nums", STATUS_CLASSES[status])}>
+            {formatRemaining(status, remainingMs)}
+          </span>
         </div>
 
-        {(() => {
-          const tableRewards = getTableMembershipRewards(data);
-          if (tableRewards.length > 0) {
-            return (
-              <div className='mx-5 rounded-md border border-amber-400 bg-amber-100 px-3 py-1.5 text-sm font-bold text-amber-900'>
-                CLAIMED ·{" "}
-                {tableRewards
-                  .map((reward) => (reward === "discount" ? "₱50 DISCOUNT" : "FREE 1 HOUR"))
-                  .join(" + ")}
-                {data.membership_user_name ? ` · ${data.membership_user_name}` : ""}
-              </div>
-            );
-          }
-          if (data?.membership_user_id) {
-            return (
-              <div className='mx-5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-900'>
-                MEMBER · {data.membership_user_name || "Member"}
-                {isWithinMemberPromoHours(data.in, data.out) ? " · ₱120/hr" : ""}
-              </div>
-            );
-          }
-          return null;
-        })()}
-
-        <hr />
-
-        <div className='flex-1 px-5 text-base'>
-          <div className='flex gap-2'>
-            <div className='w-28'>In</div>
-            <div>{data?.in ? dayjs(data?.in).format("hh:mm A") : "--"}</div>
+        {isInUse && (
+          <div className='flex-1'>
+            <TableSummary data={data} />
           </div>
-          <div className='flex gap-2'>
-            <div className='w-28'>Out</div>
-            <div>{data?.out ? dayjs(data?.out).format("hh:mm A") : "--"}</div>
+        )}
+
+        {isInUse ? (
+          <div className='grid grid-cols-2 gap-2'>
+            <Button size='xl' className='cursor-pointer font-semibold' onClick={() => setIsOpenTimeout(true)}>
+              <LogOut /> Time Out
+            </Button>
+            <Button size='xl' variant='outline' className='cursor-pointer' onClick={openEdit}>
+              <Pencil /> Edit
+            </Button>
+            {data.is_open_time && (
+              <Button
+                size='xl'
+                variant='outline'
+                className='col-span-2 cursor-pointer'
+                onClick={() => void calculateOpenTime()}
+              >
+                <Calculator /> Calculate up to now
+              </Button>
+            )}
+            <Button size='xl' variant='outline' className='cursor-pointer' onClick={() => setIsOpenTransfer(true)}>
+              <ArrowLeftRight /> Transfer
+            </Button>
+            <Button size='xl' variant='destructive' className='cursor-pointer' onClick={() => setIsCancel(true)}>
+              <X /> Clear
+            </Button>
           </div>
-          <div className='flex gap-2'>
-            <div className='w-28'>Hours</div>
-            <div>{hours || "--"}</div>
-          </div>
-
-          <div className='flex gap-2 '>
-            <div className='w-28'>Table Rates</div>
-            <div className='font-bold'>
-              {parseInt(data?.table_rates) > 0 ? `PHP ${data?.table_rates}.00` : "--"}
-            </div>
-          </div>
-          <div className='flex gap-2 py-5'>
-            <div className='w-28'>Others</div>
-            <div>
-              {totalOthers > 0
-                ? data?.others?.map((item, key) => (
-                    <div className='flex gap-2 text-xs' key={key}>
-                      <div>• </div>
-                      <div className='w-[120px] capitalize'>
-                        {item?.item}
-                        {Number(item?.quantity) > 1 ? ` x${item.quantity}` : ""}
-                      </div>
-                      <div className='font-bold'>{convertCurrency(parseAmount(item?.amount), false)}</div>
-                    </div>
-                  ))
-                : "--"}
-            </div>
-          </div>
-          <div className='flex gap-2'>
-            <div className='w-28'>Total Others</div>
-            <div className='font-bold'>{totalOthers > 0 ? convertCurrency(totalOthers) : "--"}</div>
-          </div>
-          <div className='flex gap-2'>
-            <div className='w-28'>MOP</div>
-            <div className='capitalize'>
-              {data?.mop?.some((x) => x?.amount?.length > 0)
-                ? data?.mop?.map((item, key) => (
-                    <div key={key}>
-                      {item?.label} ({convertCurrency(parseAmount(item?.amount))})
-                    </div>
-                  ))
-                : "--"}
-            </div>
-          </div>
-          <div className='flex gap-2'>
-            <div className='w-28'>Remarks</div>
-            <div className=''>{data?.remarks || "--"}</div>
-          </div>
-        </div>
-
-        <div
-          className={clsx("space-y-2.5 p-5 pb-1 pt-0 ", {
-            // "!p-0 !-mt-3": !data?.in || !data?.out,
-          })}
-        >
-          <div className='flex items-center justify-between gap-0.5 font-semibold'>
-            <div className='w-40'>Total Amount</div>
-            <div className='text-green-500 text-2xl font-bold'>
-              {parseAmount(data?.amount) > 0 ? convertCurrency(parseAmount(data?.amount)) : "--"}
-            </div>
-          </div>
-
-          {!isView && (
-            <div className='flex flex-col'>
-              <div className='flex gap-2'>
-                <div className='relative flex-1'>
-                  <Button
-                    size='llg'
-                    className={clsx("w-full cursor-pointer font-bold", {})}
-                    onClick={() => {
-                      setCurrentTable(data);
-                      setIsOpen((prevState) => !prevState);
-                    }}
-                  >
-                    {(data?.in || data?.out) && <MdEdit className='h-3 w-3' />}
-                    {data?.in || data?.out ? "" : "Time In"}
-                  </Button>
-                </div>
-
-                {(data?.in || data?.out) && (
-                  <>
-                    {data?.is_open_time && (
-                      <Button
-                        size='llg'
-                        className={clsx("flex-1 cursor-pointer font-bold", {})}
-                        variant={"outline"}
-                        onClick={async () => {
-                          const currentTime = dayjs().format("YYYY/MM/DD HH:mm:ss");
-                          const tableRate = calculateTableRate({
-                            inValue: data.in,
-                            outValue: currentTime,
-                            isHappyHour: data?.is_happy_hour,
-                            membershipUserId: data?.membership_user_id,
-                            rewards: getTableMembershipRewards(data),
-                          });
-
-                          const totalOthers = getTotalAmount(data?.others);
-
-                          const newTables = tables?.map((item) => {
-                            if (item?.value === data?.value) {
-                              return {
-                                ...item,
-                                out: currentTime,
-                                amount:
-                                  tableRate > 0 || totalOthers > 0
-                                    ? `${(tableRate || 0) + (totalOthers || 0)}`
-                                    : "",
-                                table_rates: `${tableRate}`,
-                                id: data?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
-                              };
-                            }
-
-                            return item;
-                          });
-
-                          await storage.setItem("tables", newTables);
-                          setTables(newTables);
-                        }}
-                      >
-                        <FaCalculator className='h-3 w-3' />
-                      </Button>
-                    )}
-
-                    <Button
-                      size='llg'
-                      className={clsx("flex-1 cursor-pointer font-bold", {})}
-                      variant={"outline"}
-                      onClick={async () => {
-                        // if (!data?.out) {
-
-                        //   return;
-                        // }
-
-                        setIsOpenTimeout((prevState) => !prevState);
-                      }}
-                    >
-                      <Image
-                        src='/logout.png'
-                        alt=''
-                        width={15}
-                        height={15}
-                        className='h-[1.110rem] w-[1.110rem] object-contain'
-                      />
-                    </Button>
-
-                    {/* {!(d.hours() <= 0 && d.minutes() <= 0 && (data?.in || data?.out)) && ( */}
-                    <Button
-                      size='llg'
-                      className={clsx("flex-1 cursor-pointer font-bold", {})}
-                      variant={"outline"}
-                      onClick={() => {
-                        setIsOpenTransfer((prevState) => !prevState);
-                      }}
-                    >
-                      <FaExchangeAlt className='h-3 w-3' />
-                    </Button>
-                    <Button
-                      size='llg'
-                      className={clsx("cursor-pointer font-bold !w-14", {})}
-                      variant={"destructive"}
-                      onClick={() => {
-                        setIsCancel((prevState) => !prevState);
-                      }}
-                    >
-                      <IoClose className='!h-5 !w-5' />
-                    </Button>
-                    {/* )} */}
-
-                    {/* {d.hours() <= 0 && d.minutes() <= 0 && (data?.in || data?.out) && (
-                    <Payment
-                      mop={data?.mop}
-                      onPayClick={async (type) => {
-                        const newTables = tables?.map((item) => {
-                          if (data?.value === item?.value) {
-                            return {
-                              ...data,
-                              mop: type,
-                            };
-                          }
-
-                          return item;
-                        });
-
-                        await storage.setItem("tables", newTables);
-                        setTables(newTables);
-                      }}
-                      variant='table'
-                    />
-                  )} */}
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        ) : (
+          <Button size='xl' className='w-full cursor-pointer font-semibold' onClick={openEdit}>
+            <Play /> Time In
+          </Button>
+        )}
       </Card>
     </>
   );

@@ -2,9 +2,9 @@
 
 import React from "react";
 import dayjs from "dayjs";
-import { FaEdit, FaHistory, FaLock, FaPlus, FaTrash } from "react-icons/fa";
+import { FaEdit, FaHistory, FaTrash } from "react-icons/fa";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { AddButton, SearchInput, Section } from "@/components/me/shared/section";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
@@ -56,7 +56,7 @@ const getLockerStatus = (entry: TLockerEntry) => {
     return { label: `${formatDays(daysDelayed)} late`, deadline, className: "bg-red-100 text-red-700" };
   if (nextDeadline.isSame(dayjs(), "day"))
     return { label: "Due today", deadline, className: "bg-amber-100 text-amber-800" };
-  return { label: "OK", deadline, className: "bg-green-100 text-green-700" };
+  return { label: "OK", deadline, className: "bg-accent text-accent-foreground" };
 };
 
 export default function Locker() {
@@ -255,7 +255,16 @@ export default function Locker() {
   }, [paymentLocker]);
 
   return (
-    <Card className='space-y-5 p-5'>
+    <Section
+      title={`Lockers (${lockers.length})`}
+      description={lateCount > 0 ? <b className='text-red-700'>{lateCount} late</b> : "No late payments."}
+      action={
+        <>
+          <SearchInput label='Search lockers' value={search} onChange={setSearch} />
+          <AddButton label='Add locker' onClick={() => openCreateForm()} />
+        </>
+      }
+    >
       {/* Create / Edit Locker Dialog */}
       <Dialog
         open={formOpen}
@@ -294,7 +303,7 @@ export default function Locker() {
               <DatePicker
                 value={createdDate}
                 onChange={setCreatedDate}
-                className='h-12 w-full text-sm'
+                className='h-[44px] w-full text-base'
                 buttonProps={{ "aria-label": "Locker date" }}
               />
             </div>
@@ -340,7 +349,7 @@ export default function Locker() {
                   <DatePicker
                     value={paymentNewDeadline}
                     onChange={setPaymentNewDeadline}
-                    className='h-12 w-full text-sm'
+                    className='h-[44px] w-full text-base'
                     buttonProps={{ "aria-label": "Paid until" }}
                   />
                 </div>
@@ -518,31 +527,6 @@ export default function Locker() {
         </DialogContent>
       </Dialog>
 
-      <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div>
-          <h2 className='flex items-center gap-2 text-lg font-bold'>
-            <FaLock className='h-4 w-4 text-gray-700' /> Locker
-          </h2>
-          <p className='text-sm text-muted-foreground'>
-            {lockers.length} {lockers.length === 1 ? "locker" : "lockers"}
-            {lateCount > 0 && <span className='font-semibold text-red-600'> · {lateCount} late</span>}
-          </p>
-        </div>
-
-        <div className='flex items-center gap-2'>
-          <Input
-            placeholder='Search'
-            aria-label='Search name or locker number'
-            className='w-48'
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <Button size='xl' className='h-12 cursor-pointer' onClick={() => openCreateForm()}>
-            <FaPlus /> Add
-          </Button>
-        </div>
-      </div>
-
       {filteredLockers.length > 0 ? (
         <ul className='divide-y rounded border'>
           {filteredLockers.map((entry) => {
@@ -580,6 +564,6 @@ export default function Locker() {
           {lockers.length === 0 ? "No lockers yet. Tap Add to create one." : "No lockers match your search."}
         </div>
       )}
-    </Card>
+    </Section>
   );
 }

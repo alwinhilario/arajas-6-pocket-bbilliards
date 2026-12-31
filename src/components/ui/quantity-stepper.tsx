@@ -19,26 +19,26 @@ export function QuantityStepper({ value, onChange, disabled = false, className }
     <div
       role='group'
       aria-label='Quantity'
-      className={cn("inline-flex h-12 shrink-0 items-center rounded border border-input", className)}
+      className={cn("inline-flex h-[44px] shrink-0 items-center rounded-md border bg-card border-input", className)}
     >
       <Button
         type='button'
         variant='ghost'
         aria-label='Decrease quantity'
-        className='h-full w-8 shrink-0 cursor-pointer px-0 touch-manipulation'
+        className='h-full w-10 shrink-0 cursor-pointer px-0 touch-manipulation'
         disabled={disabled || quantity <= 1}
         onClick={() => onChange(String(Math.max(1, quantity - 1)))}
       >
         <MinusIcon className='size-4' />
       </Button>
-      <span aria-live='polite' className='min-w-6 flex-1 select-none text-center text-sm font-bold tabular-nums'>
+      <span aria-live='polite' className='min-w-6 flex-1 select-none text-center text-base font-bold tabular-nums'>
         {quantity}
       </span>
       <Button
         type='button'
         variant='ghost'
         aria-label='Increase quantity'
-        className='h-full w-8 shrink-0 cursor-pointer px-0 touch-manipulation'
+        className='h-full w-10 shrink-0 cursor-pointer px-0 touch-manipulation'
         disabled={disabled}
         onClick={() => onChange(String(quantity + 1))}
       >

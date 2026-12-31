@@ -1,18 +1,17 @@
 import React from "react";
-import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
+import storage, { onStorageChange } from "@/lib/localforage";
 import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "../tables/types";
-import { Badge } from "@/components/ui/badge";
-import { convertCurrency, createDateFilter, getTotalAmount } from "@/lib/utils";
+import { createDateFilter, getTotalAmount } from "@/lib/utils";
 import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
-import { DAILY_RESET_HOUR, SESSION_CONTEXT } from "@/app/provider";
+import { DAILY_RESET_HOUR } from "@/app/provider";
 import { withRevenueDate } from "@/lib/table-pending";
 import dayjs from "dayjs";
-import { isEmpty } from "lodash";
-import { OTHER_ORDERS, PLASADA_LIST } from "@/app/constants";
 import { Button } from "@/components/ui/button";
-import { IoWarning } from "react-icons/io5";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getGross, getIncome } from "../shared/daily-totals";
+import { Modal } from "../shared/modal";
+import { EmptyState, peso, Section } from "../shared/section";
 import DailyReport, { type DayRecords } from "./details";
 
 const readStorageList = async <T,>(key: string): Promise<T[]> => {
@@ -43,7 +42,6 @@ export default function RevenueList() {
   const [plasada, setPlasada] = React.useState<TOutList>([]);
   const [remarks, setRemarks] = React.useState<TOutList>([]);
   const [lockerPayments, setLockerPayments] = React.useState<TLockerPaymentRecord[]>([]);
-  const { value } = React.useContext(SESSION_CONTEXT);
 
   const dateArray = React.useMemo(() => {
     const from = dayjs("July 15, 2026");
@@ -162,186 +160,111 @@ export default function RevenueList() {
       },
     );
   }, []);
-  const [isOpen, setIsOpen] = React.useState(false);
 
-  const [isViewOpen, setIsViewOpen] = React.useState(false);
   const [viewDay, setViewDay] = React.useState<dayjs.Dayjs | null>(null);
   // Read from the live list so an edit shows at once. A day whose last record was deleted has no row left.
   const viewRecords = dateArrayMemo.find((day) => viewDay && day.dateStringFrom.isSame(viewDay))?.items ?? EMPTY_DAY;
+
+  const months = [...new Set(dateArrayMemo.map((day) => day.dateStringFrom.format("YYYY-MM")))];
+  const [selectedMonth, setSelectedMonth] = React.useState("");
+  const monthIndex = Math.max(0, months.indexOf(selectedMonth));
+  const month = months[monthIndex];
+  const days = dateArrayMemo.filter((day) => day.dateStringFrom.format("YYYY-MM") === month);
+
   return (
-    <Card className='pt-0'>
-      {isOpen && (
-        <div
-          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-60'
-          onClick={() => {
-            setIsOpen((prevState) => !prevState);
-          }}
-        >
-          <Card
-            className='p-5 cursor-default'
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <div className='font-black text-orange-400 text-2xl'>Warning:</div>
-            <div className='text-base pb-5'>
-              <div>
-                Are you sure you want to permanently delete <b>Revenue History?</b>
-              </div>
-              <div className='text-gray-500'>
-                <small>
-                  <i>This is only used for early testing.</i>
-                </small>
-              </div>
-            </div>
-
-            <div className='flex gap-2'>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                onClick={async () => {
-                  await storage.setItem("all_tables_list", []);
-                  await updateStorageItem<TOtherOrdersOpts>("pending_payment", () => OTHER_ORDERS, []);
-                  await storage.setItem("plasada_list", PLASADA_LIST);
-                  setIsOpen(!isOpen);
-                }}
-              >
-                Confirm
-              </Button>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                variant={"outline"}
-                onClick={() => {
-                  setIsOpen(!isOpen);
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {isViewOpen && viewDay && (
-        <div
-          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 max-h-screen overflow-scroll py-10 px-4'
-          onClick={() => {
-            setIsViewOpen((prevState) => !prevState);
-          }}
-        >
-          <Card
-            className='p-5 cursor-default w-full max-w-[100rem]'
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <div className='text-2xl font-bold'>{viewDay.format("ddd, MMM D, YYYY")}</div>
-            <div className='text-base pb-5'>
-              <DailyReport data={viewRecords} dayStart={viewDay} />
-            </div>
-
-            <div className='flex gap-2'>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                onClick={async () => {
-                  setIsViewOpen(!isViewOpen);
-                }}
-              >
-                Close
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {/* <div className='flex items-center gap-2 text-lg font-bold p-5 pb-0'>
-        <div className='flex-1'>Revenue History </div>
-        <div>
-          <Button
-            variant={"warning"}
-            className={"cursor-pointer font-bold"}
-            size={"xl"}
-            onClick={() => {
-              setIsOpen(!isOpen);
-            }}
-          >
-            <IoWarning className='h-5 w-5' />
-            <div>Reset</div>
-          </Button>
-        </div>
-      </div> */}
-
-      <div className='max-h-[290px] overflow-y-auto relative'>
+    <Section
+      title='Daily revenue'
+      description='Each day runs from 11 AM to 11 AM.'
+      action={
+        month && (
+          <div className='flex items-center gap-1'>
+            <Button
+              size='icon-xl'
+              variant='outline'
+              className='cursor-pointer'
+              aria-label='Previous month'
+              disabled={monthIndex >= months.length - 1}
+              onClick={() => setSelectedMonth(months[monthIndex + 1])}
+            >
+              <ChevronLeft />
+            </Button>
+            <span className='w-40 text-center text-lg font-bold'>{dayjs(`${month}-01`).format("MMMM YYYY")}</span>
+            <Button
+              size='icon-xl'
+              variant='outline'
+              className='cursor-pointer'
+              aria-label='Next month'
+              disabled={monthIndex === 0}
+              onClick={() => setSelectedMonth(months[monthIndex - 1])}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+        )
+      }
+    >
+      {days.length > 0 ? (
         <Table>
-          <TableHeader className='bg-gray-100/80'>
+          <TableHeader>
             <TableRow>
-              <TableHead className='font-bold px-2 text-gray-600'>DATE FROM</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>DATE TO</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TABLE RATES</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>ORDERS</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>PLASADA</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>LOCKER</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL AMOUNT</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>PENDING PAYMENTS</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>EXPENSES</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL INCOME</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'></TableHead>
+              <TableHead>Date</TableHead>
+              {/* Portrait has no room for these four; View details lists them. */}
+              <TableHead className='hidden text-right lg:table-cell'>Tables</TableHead>
+              <TableHead className='hidden text-right lg:table-cell'>Orders</TableHead>
+              <TableHead className='hidden text-right lg:table-cell'>Plasada</TableHead>
+              <TableHead className='hidden text-right lg:table-cell'>Locker</TableHead>
+              <TableHead className='text-right'>Total sales</TableHead>
+              <TableHead className='text-right'>Not yet paid</TableHead>
+              <TableHead className='text-right'>Expenses</TableHead>
+              <TableHead className='text-right'>Income</TableHead>
+              <TableHead />
             </TableRow>
           </TableHeader>
-
           <TableBody>
-            {dateArrayMemo?.length > 0 ? (
-              dateArrayMemo.map((item, key) => {
-                const totalAmount =
-                  getTotalAmount(item?.items?.plasada) +
-                  getTotalAmount(item?.items?.orders) +
-                  getTotalAmount(item?.items?.tableHistory) +
-                  getTotalAmount(item?.items?.lockerPayments);
-
-                return (
-                  <TableRow key={key}>
-                    <TableCell>{item?.dateStringFrom2}</TableCell>
-                    <TableCell>{item?.dateStringto2}</TableCell>
-                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.tableHistory))}</TableCell>
-                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.orders))}</TableCell>
-                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.plasada))}</TableCell>
-                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.lockerPayments))}</TableCell>
-                    <TableCell>{convertCurrency(totalAmount)}</TableCell>
-                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.pendingPayment))}</TableCell>
-                    <TableCell>{convertCurrency(getTotalAmount(item?.items?.expenses))}</TableCell>
-                    <TableCell>
-                      {convertCurrency(
-                        totalAmount -
-                          getTotalAmount(item?.items?.pendingPayment) -
-                          getTotalAmount(item?.items?.expenses),
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        onClick={() => {
-                          setIsViewOpen(!isViewOpen);
-                          setViewDay(item.dateStringFrom);
-                        }}
-                        className={"cursor-pointer"}
-                      >
-                        View Details
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            ) : (
-              <TableRow>
-                <TableCell colSpan={11} className='text-center pt-5 text-gray-400'>
-                  No data found...
-                </TableCell>
-              </TableRow>
-            )}
+            {days.map(({ dateStringFrom, items }) => {
+              const totals = {
+                tables: getTotalAmount(items.tableHistory),
+                orders: getTotalAmount(items.orders),
+                plasada: getTotalAmount(items.plasada),
+                locker: getTotalAmount(items.lockerPayments),
+                pending: getTotalAmount(items.pendingPayment),
+                expenses: getTotalAmount(items.expenses),
+              };
+              return (
+                <TableRow key={dateStringFrom.valueOf()} className='tabular-nums'>
+                  <TableCell className='font-semibold'>{dateStringFrom.format("ddd, MMM D")}</TableCell>
+                  <TableCell className='hidden text-right lg:table-cell'>{peso(totals.tables)}</TableCell>
+                  <TableCell className='hidden text-right lg:table-cell'>{peso(totals.orders)}</TableCell>
+                  <TableCell className='hidden text-right lg:table-cell'>{peso(totals.plasada)}</TableCell>
+                  <TableCell className='hidden text-right lg:table-cell'>{peso(totals.locker)}</TableCell>
+                  <TableCell className='text-right'>{peso(getGross(totals))}</TableCell>
+                  <TableCell className='text-right'>{peso(totals.pending)}</TableCell>
+                  <TableCell className='text-right'>{peso(totals.expenses)}</TableCell>
+                  <TableCell className='text-right font-bold'>{peso(getIncome(totals))}</TableCell>
+                  <TableCell className='text-right'>
+                    <Button
+                      variant='outline'
+                      className='cursor-pointer'
+                      aria-label={`View details of ${dateStringFrom.format("MMMM D")}`}
+                      onClick={() => setViewDay(dateStringFrom)}
+                    >
+                      View details
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
-      </div>
-    </Card>
+      ) : (
+        <EmptyState>No records yet.</EmptyState>
+      )}
+
+      {viewDay && (
+        <Modal size='xl' title={viewDay.format("dddd, MMMM D, YYYY")} onClose={() => setViewDay(null)}>
+          <DailyReport data={viewRecords} dayStart={viewDay} />
+        </Modal>
+      )}
+    </Section>
   );
 }

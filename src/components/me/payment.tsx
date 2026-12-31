@@ -10,8 +10,10 @@ interface IProps {
   onPayClick: (arg: string) => void;
   readOnly?: boolean;
   withBorder?: boolean;
-  className: string;
+  className?: string;
   portal?: boolean;
+  /** Shown while no payment method is chosen. */
+  placeholder?: string;
 }
 
 export default function Payment({
@@ -21,7 +23,8 @@ export default function Payment({
   variant = "default",
   withBorder = true,
   readOnly = false,
-  portal = false,
+  portal = true,
+  placeholder = "Unpaid",
 }: IProps) {
   const [isOpen, setIsOpen] = React.useState(false);
   const [menuPosition, setMenuPosition] = React.useState<React.CSSProperties>();
@@ -64,7 +67,7 @@ export default function Payment({
       setMenuPosition({
         position: "fixed",
         left: trigger.left,
-        bottom: window.innerHeight - trigger.top,
+        bottom: window.innerHeight - trigger.top + 4,
         width: trigger.width,
         maxHeight: Math.max(80, trigger.top - 8),
         overflowY: "auto",
@@ -86,13 +89,13 @@ export default function Payment({
       ref={menuRef}
       style={portal ? menuPosition : undefined}
       className={clsx(
-        "bg-white border-2 border-yellow-500 rounded mt-0.5 z-10 overflow-hidden border-b-2 border-gray-100 rounded-b-none",
-        portal ? "w-full" : "absolute top-[-78px] left-0 w-full",
+        "z-10 divide-y overflow-hidden rounded-md border bg-white text-base shadow-lg",
+        portal ? "w-full" : "absolute bottom-full left-0 w-full",
       )}
     >
       {mop !== "gcash" && (
         <button
-          className='p-2 py-1.5 w-full cursor-pointer font-bold bg-[#0479f7] text-white'
+          className='h-11 px-3 text-left w-full cursor-pointer font-bold bg-[#0479f7] text-white'
           type='button'
           onClick={() => onPay("gcash")}
         >
@@ -102,7 +105,7 @@ export default function Payment({
 
       {mop !== "maya" && (
         <button
-          className='p-2 py-1.5 w-full cursor-pointer font-bold bg-black text-[#1aec96]'
+          className='h-11 px-3 text-left w-full cursor-pointer font-bold bg-black text-[#1aec96]'
           type='button'
           onClick={() => onPay("maya")}
         >
@@ -112,7 +115,7 @@ export default function Payment({
 
       {mop !== "cash" && (
         <button
-          className='p-2 py-1.5 w-full cursor-pointer font-bold text-blue-600'
+          className='h-11 px-3 text-left w-full cursor-pointer font-bold text-accent-foreground'
           type='button'
           onClick={() => onPay("cash")}
         >
@@ -122,11 +125,11 @@ export default function Payment({
 
       {mop !== "" && (
         <button
-          className='p-2 py-1.5 w-full border-t cursor-pointer font-bold'
+          className='h-11 px-3 text-left w-full cursor-pointer font-bold'
           type='button'
           onClick={() => onPay("")}
         >
-          MOP
+          {placeholder}
         </button>
       )}
     </div>
@@ -141,17 +144,17 @@ export default function Payment({
         variant={"outline"}
         size={"xl"}
         className={clsx(
-          variant === "default" ? "w-24" : "min-w-28 flex-1",
-          "font-bold cursor-pointer flex items-center gap-2 rounded",
+          variant === "default" ? "w-28" : "min-w-28 flex-1",
+          "font-semibold cursor-pointer flex items-center gap-2",
           { "border-0": !withBorder },
           { "!cursor-default": readOnly },
           {
             gcash: "bg-[#0479f7] text-white hover:bg-[#0479f7] hover:text-white",
             maya: "bg-black text-[#1aec96] hover:bg-black hover:text-[#1aec96]",
-            cash: "text-blue-600",
+            cash: "border-primary/40 bg-accent text-accent-foreground hover:bg-accent",
           }?.[mop],
           {
-            "rounded-t-none border-yellow-500 border-2 border-t-0": isOpen,
+            "ring-3 ring-ring/50": isOpen,
           },
           className,
         )}
@@ -167,7 +170,7 @@ export default function Payment({
             gcash: "Gcash",
             maya: "Maya",
             cash: "Cash",
-          }?.[mop] || "MOP"}
+          }?.[mop] || placeholder}
         </div>
         {!readOnly && (
           <div>

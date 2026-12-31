@@ -1,3 +1,4 @@
+import dayjs from "dayjs";
 import type {
   TInventoryList,
   TLockerList,
@@ -65,7 +66,15 @@ export const savePlasada = async (record: TOutList[number], previous: TOutList[n
   }
 };
 
-export const saveExpense = (record: TOutList[number]) => upsert("out_list", record);
+export const saveExpense = async (record: TOutList[number], isNew = false) => {
+  await upsert("out_list", record);
+  if (!isNew) return;
+  await updateStorageItem<unknown[]>(
+    "aggregate_list",
+    (current) => [...current, { date: dayjs().format("MMM DD, YYYY hh:mm A"), id: record.id }],
+    [],
+  );
+};
 export const saveRemark = (record: TOutList[number]) => upsert("remarks_list", record);
 
 /** Saves an edited session. A member on a fully paid one gets the stamps and uses the rewards, once per session. */

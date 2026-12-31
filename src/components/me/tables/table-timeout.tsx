@@ -1,13 +1,14 @@
 import React from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { Modal } from "../shared/modal";
+import { peso } from "../shared/section";
 import { InputSelect } from "@/components/ui/input-select";
 import { TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
 import Payment from "../payment";
 import { Textarea } from "@/components/ui/textarea";
 import clsx from "clsx";
-import { convertCurrency, getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
+import { getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import storage, { onStorageChange } from "@/lib/localforage";
 import {
   calculateTableRate,
@@ -143,35 +144,48 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
   const totalPaid = getTotalAmount(state?.mop);
   const balance = roundToCentavos(parseAmount(state?.amount) - totalPaid);
 
-  return (
-    <div
-      className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-10'
-      onClick={() => {
-        setIsOpen((prevState) => !prevState);
-      }}
-    >
-      <Card
-        className='min-w-md p-5 cursor-default'
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
-        <div className='text-base pb-3'>
-          {!state?.out ? (
-            <>
-              Are you sure you want to <strong>Calculate</strong> and end the <strong>Open Time</strong>?
-            </>
-          ) : (
-            <>
-              Are you sure you want to <strong>Time out Table #{state?.value?.split("_")?.[1]}</strong>?
-            </>
-          )}
-        </div>
+  const close = () => setIsOpen(false);
+  const isMembershipStep = isTimeout && step === "membership";
 
+  return (
+    <Modal
+      title={isTimeout ? `Time Out · ${data.label}` : `End open time · ${data.label}`}
+      description={
+        isTimeout ? (isMembershipStep ? "Step 2 of 2: Member" : "Step 1 of 2: Payment") : "Stops the clock and works out the total."
+      }
+      closeOnBackdrop={false}
+      onClose={close}
+      footer={
+        <>
+          <Button
+            size='xl'
+            variant='outline'
+            className='cursor-pointer'
+            onClick={() => (isMembershipStep ? setStep("payment") : close())}
+          >
+            {isMembershipStep ? "Back" : "Cancel"}
+          </Button>
+          <Button
+            size='xl'
+            className='cursor-pointer font-semibold'
+            disabled={state?.mop?.some((x) => parseAmount(x?.amount) > 0 && (x?.label || "")?.length <= 0)}
+            onClick={() => {
+              if (isTimeout && step === "payment") {
+                setStep("membership");
+                return;
+              }
+              onConfirm(state);
+            }}
+          >
+            {isTimeout ? (isMembershipStep ? "Confirm time out" : "Proceed") : "Calculate"}
+          </Button>
+        </>
+      }
+    >
         <div className='space-y-3 pb-3'>
           {showMembership && (
           <div className='flex items-start gap-2'>
-            <div className='w-32 pt-2 font-semibold'>Membership:</div>
+            <div className='w-32 pt-2 font-semibold'>Member</div>
             <div className='flex-1 space-y-2'>
               <InputSelect
                 value={state?.membership_user_id || ""}
@@ -188,10 +202,10 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
               />
               {selectedMember && (
                 <div className='space-y-2'>
-                  <div className='flex flex-wrap items-center gap-2 text-xs'>
+                  <div className='flex flex-wrap items-center gap-2 text-sm'>
                     <span
                       className={clsx("rounded px-2 py-0.5 font-semibold", {
-                        "bg-emerald-100 text-emerald-800": (availableRewards?.freeHours ?? 0) > 0,
+                        "bg-accent text-accent-foreground": (availableRewards?.freeHours ?? 0) > 0,
                         "bg-slate-100 text-slate-600": (availableRewards?.freeHours ?? 0) <= 0,
                       })}
                     >
@@ -207,7 +221,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                   <div className='flex flex-wrap gap-2'>
                     <Button
                       type='button'
-                      size='sm'
+                      size='xl'
                       variant={currentRewards.includes("discount") ? "default" : "outline"}
                       disabled={
                         isRewardsSettled ||
@@ -221,7 +235,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                     </Button>
                     <Button
                       type='button'
-                      size='sm'
+                      size='xl'
                       variant={currentRewards.includes("free_hour") ? "default" : "outline"}
                       disabled={
                         isRewardsSettled ||
@@ -242,22 +256,22 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
 
           {state?.out && (
             <div className='flex gap-2'>
-              <div className='w-32 font-semibold'>Total Amount:</div>
-              <div className='flex-1 font-bold'>
-                {convertCurrency(parseAmount(state?.amount))}
+              <div className='w-32 font-semibold'>Total</div>
+              <div className='flex-1 text-2xl font-bold'>
+                {peso(parseAmount(state?.amount))}
               </div>
             </div>
           )}
           {isTimeout && step === "membership" && (
             <>
               <div className='flex gap-2'>
-                <div className='w-32 font-semibold'>Payment:</div>
-                <div className='flex-1 font-bold'>{convertCurrency(totalPaid)}</div>
+                <div className='w-32 font-semibold'>Payment</div>
+                <div className='flex-1 font-bold'>{peso(totalPaid)}</div>
               </div>
               {balance !== 0 && (
                 <div className={clsx("flex gap-2", balance > 0 ? "text-red-600" : "text-blue-600")}>
-                  <div className='w-32 font-semibold'>{balance > 0 ? "Pending:" : "Change:"}</div>
-                  <div className='flex-1 font-bold'>{convertCurrency(Math.abs(balance))}</div>
+                  <div className='w-32 font-semibold'>{balance > 0 ? "Goes to Pending" : "Change"}</div>
+                  <div className='flex-1 font-bold'>{peso(Math.abs(balance))}</div>
                 </div>
               )}
             </>
@@ -266,16 +280,16 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
 
         {showPayment && state?.out && parseAmount(state?.amount) > 0 && (
           <>
-            <div className='flex gap-2'>
-              <div className='w-32 font-semibold'>Payment:</div>
+            <div className='flex gap-2 pb-3'>
+              <div className='w-32 pt-2.5 font-semibold'>Payment</div>
 
               <div className='flex flex-col gap-2 flex-1'>
                 {state?.mop?.map((item, key) => (
-                  <div className='flex items-center gap-2' key={key}>
-                    <div className='flex flex-col'>
+                  <div className='flex items-start gap-2' key={key}>
+                    <div className='min-w-0 flex-1'>
                       <Input
                         placeholder='Amount'
-                        className='!w-48'
+                        className='w-full'
                         type='number'
                         value={item?.amount}
                         onChange={(v) => {
@@ -295,7 +309,6 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                           }));
                         }}
                       />
-                      <small className='pt-px text-red-500 opacity-0'>RA</small>
                     </div>
                     <div className='flex flex-col'>
                       <Payment
@@ -322,17 +335,16 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                         }}
                       />
                       {parseAmount(item?.amount) > 0 && (item?.label || "")?.length <= 0 ? (
-                        <small className='pt-px text-red-500'>MOP is required.</small>
-                      ) : (
-                        <small className='pt-px text-red-500 opacity-0'>RA</small>
-                      )}
+                        <small className='pt-px text-red-500'>Choose how it was paid</small>
+                      ) : null}
                     </div>
 
                     <div className='flex flex-col'>
                       {state?.mop?.length === key + 1 && (
                         <Button
-                          size={"xl"}
-                          className='w-20 font-bold cursor-pointer'
+                          size='xl'
+                          variant='outline'
+                          className='w-20 cursor-pointer'
                           onClick={() => {
                             // @ts-expect-error
                             setState((prevState) => ({
@@ -348,7 +360,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                             }));
                           }}
                         >
-                          <span>Add</span>
+                          <span>+ Split</span>
                         </Button>
                       )}
                       {state?.mop?.length !== key + 1 && (
@@ -367,7 +379,6 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                           <span>Remove</span>
                         </Button>
                       )}
-                      <small className='pt-px text-red-500 opacity-0'>RA</small>
                     </div>
                   </div>
                 ))}
@@ -375,11 +386,11 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
             </div>
 
             <div className='flex gap-2'>
-              <div className='w-32 font-semibold'>Remarks:</div>
+              <div className='w-32 font-semibold'>Remarks</div>
 
               <div className='flex-1'>
                 <Textarea
-                  placeholder='Type your message here.'
+                  aria-label='Remarks'
                   className='w-full'
                   value={state?.remarks}
                   onChange={(v) => {
@@ -394,40 +405,6 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
             </div>
           </>
         )}
-
-        <div className='flex gap-2'>
-          <Button
-            size='xl'
-            className={"cursor-pointer flex-1"}
-            onClick={() => {
-              if (isTimeout && step === "payment") {
-                setStep("membership");
-                return;
-              }
-              onConfirm(state);
-            }}
-            disabled={state?.mop?.some(
-              (x) => parseAmount(x?.amount) > 0 && (x?.label || "")?.length <= 0,
-            )}
-          >
-            {isTimeout && step === "payment" ? "Proceed" : "Confirm"}
-          </Button>
-          <Button
-            size='xl'
-            className={"cursor-pointer flex-1"}
-            variant={"outline"}
-            onClick={() => {
-              if (isTimeout && step === "membership") {
-                setStep("payment");
-                return;
-              }
-              setIsOpen((prevState) => !prevState);
-            }}
-          >
-            {isTimeout && step === "membership" ? "Back" : "Cancel"}
-          </Button>
-        </div>
-      </Card>
-    </div>
+    </Modal>
   );
 }

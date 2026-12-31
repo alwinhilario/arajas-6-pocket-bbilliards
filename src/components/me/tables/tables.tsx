@@ -6,9 +6,7 @@ import Table from "./table";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { TTableOpts, TTableOptsData } from "./types";
 import { isEmpty } from "lodash";
-import { mergeTableOptions, NAME_OPTS, TABLE_OPTS } from "@/app/constants";
-import dayjs from "dayjs";
-import { myData } from "@/app/test";
+import { mergeTableOptions } from "@/app/constants";
 
 export default function Tables() {
   const [isOpen, setIsOpen] = React.useState(false);
@@ -16,14 +14,6 @@ export default function Tables() {
   const [currentTable, setCurrentTable] = React.useState<TTableOptsData>();
 
   React.useEffect(() => {
-    //  Object.entries(myData).map(([key, value]) => {
-    //     const load = async () => {
-    //       const data1 = await storage.setItem(key, value);
-    //     };
-
-    //     load();
-    //   });
-
     const load = async () => {
       const data = await storage.getItem<TTableOpts>("tables");
       setTables(mergeTableOptions(data));
@@ -95,11 +85,7 @@ export default function Tables() {
         />
       )}
 
-      {/* <div className='text-3xl font-bold'>Table Management</div> */}
-
-      {/* <br /> */}
-
-      <div className='grid gap-4 grid-cols-3'>
+      <div className='grid grid-cols-2 gap-4 lg:grid-cols-3'>
         {tables
           ?.filter((item) => item?.value !== "table_7")
           .map((item, key) => (

@@ -2,219 +2,177 @@
 
 import React from "react";
 import dayjs from "dayjs";
-import { FaPlus } from "react-icons/fa";
+import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { convertCurrency } from "@/lib/utils";
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
-import DayGroups from "../day-groups";
+import { getTotalAmount } from "@/lib/utils";
+import DayGroups, { groupByDate } from "../day-groups";
+import { getTime } from "../day-records/describe";
+import { ConfirmModal, Modal } from "../shared/modal";
+import PersonAmountForm, { type PersonAmount } from "../shared/person-amount-form";
+import { AddButton, EmptyState, peso, RecordList, RecordRow, Section } from "../shared/section";
 import type { TBaleEntry, TBaleList } from "../tables/types";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 
 const STORAGE_KEY = "bale_list";
+const FIRST_CUTOFF_LAST_DAY = 15;
+
+const splitByCutoff = (items: TBaleList) => ({
+  first: items.filter((item) => dayjs(item.date).date() <= FIRST_CUTOFF_LAST_DAY),
+  second: items.filter((item) => dayjs(item.date).date() > FIRST_CUTOFF_LAST_DAY),
+});
+
+const getMonthTitle = (month: string) => (month ? dayjs(`${month}-01`).format("MMMM YYYY") : "No date");
+const countEntries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
 
 export default function BaleList() {
   const [items, setItems] = React.useState<TBaleList>([]);
-  const [isAdding, setIsAdding] = React.useState(false);
-  const [itemToRemove, setItemToRemove] = React.useState<TBaleEntry | null>(null);
-  const [newItem, setNewItem] = React.useState({
-    name: "",
-    amount: "",
-    date: "",
-    remarks: "",
-  });
+  const [viewMonth, setViewMonth] = React.useState<string | null>(null);
+  const [form, setForm] = React.useState<{ entry: TBaleEntry | null } | null>(null);
+  const [deleting, setDeleting] = React.useState<TBaleEntry | null>(null);
 
   React.useEffect(() => {
-    const load = async () => {
-      setItems((await storage.getItem<TBaleList>(STORAGE_KEY)) || []);
-    };
+    const load = async () => setItems((await storage.getItem<TBaleList>(STORAGE_KEY)) || []);
     void load();
-    return onStorageChange(STORAGE_KEY, (key, value) => {
-      if (Array.isArray(value)) setItems(value as TBaleList);
-      else void load();
-    });
+    return onStorageChange(STORAGE_KEY, () => void load());
   }, []);
 
-  const saveUpdate = async (update: (current: TBaleList) => TBaleList) => {
-    const updatedItems = await updateStorageItem<TBaleList>(STORAGE_KEY, update, []);
-    setItems(updatedItems);
+  const save = (values: PersonAmount) => {
+    const entry = form?.entry;
+    return updateStorageItem<TBaleList>(
+      STORAGE_KEY,
+      (current) =>
+        entry
+          ? current.map((item) => (item.id === entry.id ? { ...item, ...values } : item))
+          : [
+              ...current,
+              {
+                ...values,
+                id: dayjs().format("YYYY/MM/DD HH:mm:ss.SSS"),
+                date: dayjs().format("YYYY/MM/DD hh:mm A"),
+              },
+            ],
+      [],
+    );
   };
 
-  const addItem = async () => {
-    if (!newItem.name.trim() || !newItem.amount.trim() || Number(newItem.amount) <= 0) return;
+  const months = groupByDate(items, "YYYY-MM");
+  const viewItems = months.find(([month]) => month === viewMonth)?.[1] || [];
 
-    const item: TBaleEntry = {
-      ...newItem,
-      id: dayjs().format("YYYY/MM/DD HH:mm:ss.SSS"),
-      date: dayjs().format("YYYY/MM/DD hh:mm A"),
-    };
-    await saveUpdate((current) => [...current, item]);
-    setNewItem({ name: "", amount: "", date: "", remarks: "" });
-    setIsAdding(false);
+  const renderEntries = (entries: TBaleList) => (
+    <DayGroups
+      items={entries}
+      renderItem={(item) => (
+        <RecordRow
+          when={getTime(item.date)}
+          title={item.name || "No name"}
+          detail={item.remarks}
+          amount={Number(item.amount) || 0}
+          onEdit={() => setForm({ entry: item })}
+          onDelete={() => setDeleting(item)}
+        />
+      )}
+    />
+  );
+
+  const renderCutoff = (title: string, days: string, entries: TBaleList) => (
+    <section aria-label={title} className='space-y-3'>
+      <h3 className='flex flex-wrap items-baseline gap-x-3 border-b-2 border-primary pb-1.5'>
+        <span className='text-xl font-bold'>{title}</span>
+        <span className='text-muted-foreground'>{days}</span>
+        <span className='ml-auto text-xl font-bold tabular-nums'>{peso(getTotalAmount(entries))}</span>
+      </h3>
+      {entries.length > 0 ? renderEntries(entries) : <EmptyState>No bale in this cut-off.</EmptyState>}
+    </section>
+  );
+
+  const renderMonthDetails = (month: string) => {
+    if (!month) return renderEntries(viewItems);
+    const { first, second } = splitByCutoff(viewItems);
+    const start = dayjs(`${month}-01`);
+    return (
+      <div className='grid gap-8 lg:grid-cols-2 lg:gap-6'>
+        {renderCutoff("1st cut-off", `${start.format("MMM")} 1–${FIRST_CUTOFF_LAST_DAY}`, first)}
+        {renderCutoff(
+          "2nd cut-off",
+          `${start.format("MMM")} ${FIRST_CUTOFF_LAST_DAY + 1}–${start.daysInMonth()}`,
+          second,
+        )}
+      </div>
+    );
   };
-
-  const updateItem = (id: string, changes: Partial<TBaleEntry>) => {
-    void saveUpdate((current) => current.map((item) => (item.id === id ? { ...item, ...changes } : item)));
-  };
-
-  const removeItem = async (id: string) => {
-    await saveUpdate((current) => current.filter((item) => item.id !== id));
-    setItemToRemove(null);
-  };
-
-  const total = items.reduce((sum, item) => sum + (Number.parseFloat(item.amount) || 0), 0);
-  const canAdd =
-    newItem.name.trim().length > 0 &&
-    newItem.amount.trim().length > 0 &&
-    Number.isFinite(Number(newItem.amount)) &&
-    Number(newItem.amount) > 0;
 
   return (
-    <Card className='space-y-4 p-5'>
-      <Dialog
-        open={itemToRemove !== null}
-        onOpenChange={(open) => {
-          if (!open) setItemToRemove(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove Bale entry?</DialogTitle>
-            <DialogDescription>
-              This will permanently remove {itemToRemove?.name || "this Bale entry"} from the list.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant='outline' onClick={() => setItemToRemove(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant='destructive'
-              disabled={!itemToRemove}
-              onClick={() => {
-                if (itemToRemove) void removeItem(itemToRemove.id);
-              }}
-            >
-              Remove
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <div className='flex items-center justify-between gap-3'>
-        <h2 className='text-lg font-bold'>Bale / Bali sa Sahod</h2>
-        <Button
-          size='xl'
-          onClick={() => {
-            setNewItem({ name: "", amount: "", date: "", remarks: "" });
-            setIsAdding(true);
-          }}
-        >
-          <FaPlus className='h-4 w-4' />
-          Add
-        </Button>
-      </div>
-
-      {isAdding && (
-        <div
-          className='fixed inset-0 z-50 flex h-screen w-screen items-start justify-center overflow-y-auto bg-black/90 px-4 pt-24 sm:pt-60'
-          onClick={() => setIsAdding(false)}
-        >
-          <Card className='w-full max-w-105 cursor-default p-5' onClick={(event) => event.stopPropagation()}>
-            <div className='space-y-3'>
-              <div className='text-2xl font-bold'>Add Bale</div>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Name</div>
-                <Input
-                  required
-                  placeholder='Name'
-                  value={newItem.name}
-                  onChange={(event) => setNewItem((item) => ({ ...item, name: event.target.value }))}
-                />
-              </div>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Amount</div>
-                <Input
-                  required
-                  placeholder='Amount'
-                  type='number'
-                  min='0'
-                  value={newItem.amount}
-                  onChange={(event) => setNewItem((item) => ({ ...item, amount: event.target.value }))}
-                />
-              </div>
-              <div className='space-y-1'>
-                <div className='font-semibold'>Remarks</div>
-                <Input
-                  placeholder='Remarks'
-                  value={newItem.remarks}
-                  onChange={(event) => setNewItem((item) => ({ ...item, remarks: event.target.value }))}
-                />
-              </div>
-              <div className='flex gap-2 pt-3'>
-                <Button size='xl' className='flex-1' disabled={!canAdd} onClick={() => void addItem()}>
-                  Confirm
-                </Button>
-                <Button size='xl' className='flex-1' variant='outline' onClick={() => setIsAdding(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {items.length > 0 ? (
-        <div className='max-h-[40rem] overflow-y-auto'>
-          <DayGroups
-            byCutoff
-            items={items}
-            renderItem={(item) => (
-              <>
-                <Input
-                  placeholder='Name'
-                  aria-label='Bale name'
-                  value={item.name}
-                  onChange={(event) => updateItem(item.id, { name: event.target.value })}
-                />
-                <Input
-                  placeholder='Amount'
-                  aria-label='Bale amount'
-                  className='w-40 shrink-0'
-                  type='number'
-                  min='0'
-                  value={item.amount}
-                  onChange={(event) => updateItem(item.id, { amount: event.target.value })}
-                />
-                <Input
-                  placeholder='Remarks...'
-                  aria-label='Bale remarks'
-                  value={item.remarks}
-                  onChange={(event) => updateItem(item.id, { remarks: event.target.value })}
-                />
-                <Button
-                  size='xl'
-                  variant='destructive'
-                  className='w-20 font-bold cursor-pointer'
-                  onClick={() => setItemToRemove(item)}
-                >
-                  Remove
-                </Button>
-              </>
-            )}
-          />
-        </div>
+    <Section
+      title='Bale by month'
+      total={getTotalAmount(items)}
+      action={<AddButton label='Add bale' onClick={() => setForm({ entry: null })} />}
+    >
+      {months.length > 0 ? (
+        <RecordList>
+          {months.map(([month, entries]) => {
+            const { first, second } = splitByCutoff(entries);
+            return (
+              <RecordRow
+                key={month}
+                title={<span className='text-lg'>{getMonthTitle(month)}</span>}
+                detail={
+                  month
+                    ? `1st cut-off ${peso(getTotalAmount(first))} · 2nd cut-off ${peso(getTotalAmount(second))}`
+                    : countEntries(entries.length)
+                }
+                amount={getTotalAmount(entries)}
+                actions={
+                  <Button
+                    size='xl'
+                    variant='outline'
+                    className='cursor-pointer'
+                    aria-label={`View details of ${getMonthTitle(month)}`}
+                    onClick={() => setViewMonth(month)}
+                  >
+                    View details <ChevronRight />
+                  </Button>
+                }
+              />
+            );
+          })}
+        </RecordList>
       ) : (
-        <div className='py-8 text-center text-muted-foreground'>No bale entries found.</div>
+        <EmptyState>No bale yet.</EmptyState>
       )}
-      <div className='font-bold text-blue-500 text-xl'>Total Bale: -{convertCurrency(total, false)}</div>
-    </Card>
+
+      {viewMonth !== null && (
+        <Modal
+          size='xl'
+          title={`Bale · ${getMonthTitle(viewMonth)}`}
+          description={`${countEntries(viewItems.length)} · Total ${peso(getTotalAmount(viewItems))}`}
+          onClose={() => setViewMonth(null)}
+        >
+          {renderMonthDetails(viewMonth)}
+        </Modal>
+      )}
+      {form && (
+        <PersonAmountForm
+          title={form.entry ? "Edit bale" : "Add bale"}
+          initial={form.entry || undefined}
+          onSave={save}
+          onClose={() => setForm(null)}
+        />
+      )}
+      {deleting && (
+        <ConfirmModal
+          title={`Delete ${deleting.name || "this bale"}?`}
+          onConfirm={() =>
+            updateStorageItem<TBaleList>(
+              STORAGE_KEY,
+              (current) => current.filter((item) => item.id !== deleting.id),
+              [],
+            )
+          }
+          onClose={() => setDeleting(null)}
+        >
+          {peso(Number(deleting.amount) || 0)} from {dayjs(deleting.date).format("MMM D, YYYY")}. This cannot be undone.
+        </ConfirmModal>
+      )}
+    </Section>
   );
 }

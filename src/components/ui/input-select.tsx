@@ -115,7 +115,7 @@ function InputSelect({
         id={inputProps.id}
         aria-label={inputProps["aria-label"]}
         className={cn(
-          "flex h-12 w-full min-w-0 cursor-pointer items-center gap-2 rounded border border-input bg-transparent px-2.5 text-left text-base outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50",
+          "flex h-[44px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-2.5 text-left text-base outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50",
           className,
         )}
       >
@@ -139,7 +139,7 @@ function InputSelect({
         {/* Pass value="" to stop cmdk from auto-selecting & scrolling list items */}
         <Command shouldFilter={false} value=''>
           <CommandInput
-            className='capitalize !h-20'
+            className='capitalize !h-12 text-[16px]'
             placeholder={searchPlaceholder}
             value={search}
             onValueChange={setSearch}
@@ -167,7 +167,7 @@ function InputSelect({
                     handleSelect(option.value);
                     setSearch("");
                   }}
-                  className='flex items-center justify-between gap-4 py-1.5 px-3 text-lg leading-snug data-[checked=true]:bg-muted data-[checked=true]:font-bold [&>svg]:hidden'
+                  className='flex items-center justify-between gap-4 py-2 px-3 text-base leading-snug data-[checked=true]:bg-muted data-[checked=true]:font-bold [&>svg]:hidden'
                 >
                   <span className='min-w-0 flex-1'>{option.label}</span>
                   {parseAmount(option.amount) > 0 && (

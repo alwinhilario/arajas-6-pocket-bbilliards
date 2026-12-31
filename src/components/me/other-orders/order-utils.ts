@@ -50,3 +50,5 @@ export function computeAmountForQuantity(
     Number.isFinite(current) && current > 0 ? String(Math.round((current / previous) * next * 100) / 100) : amount;
   return computeOrderAmount(inventoryOpts, itemValue, nextQuantity, scaled);
 }
+
+export const capitalizeFirstLetter = (text: string) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : "");

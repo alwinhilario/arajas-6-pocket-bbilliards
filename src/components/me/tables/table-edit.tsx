@@ -1,24 +1,23 @@
 import React from "react";
 import dayjs from "dayjs";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
+import { FormButtons, FormError, Modal } from "../shared/modal";
+import { peso } from "../shared/section";
 import { Input } from "../../ui/input";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import duration from "dayjs/plugin/duration";
 import { InputSelect } from "../../ui/input-select";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
-import { computeAmountForQuantity, computeOrderAmount } from "../other-orders/order-utils";
+import { capitalizeFirstLetter, computeAmountForQuantity, computeOrderAmount } from "../other-orders/order-utils";
 import { isEmpty } from "lodash";
 import { INVENTORY_OPTS } from "@/app/constants";
 import { Textarea } from "@/components/ui/textarea";
 import { TInventoryList, TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
 import { getTotalAmount } from "@/lib/utils";
 import storage, { onStorageChange } from "@/lib/localforage";
-import { capitalizeFirstLetter } from "../other-orders/other-order";
 import { HiSparkles } from "react-icons/hi2";
 import { IoClose } from "react-icons/io5";
 import clsx from "clsx";
-import Payment from "../payment";
 import { combineOutTime, getEffectiveOutTime, getTableDuration } from "./time-utils";
 import {
   calculateTableRate,
@@ -246,19 +245,62 @@ export default function TableEdit({
     };
   }, []);
 
+  const save = async () => {
+    setSaveError("");
+
+    const totalOthers = getTotalAmount(state?.others);
+    const selectedRewards = state.membership_rewards;
+    const $amt =
+      state.out || state.is_happy_hour
+        ? calculateTableRate({
+            inValue: state.in,
+            outValue: state.out,
+            isHappyHour: state.is_happy_hour,
+            membershipUserId: memberId,
+            rewards: selectedRewards,
+          })
+        : 0;
+    const $amount = $amt > 0 || totalOthers > 0 ? `${($amt || 0) + (totalOthers || 0)}` : "";
+
+    try {
+      if (selectedRewards.length > 0 && !memberId) {
+        setSaveError("Select a membership user before applying a reward.");
+        return;
+      }
+
+      await onConfirm({
+        ...state,
+        membership_user_id: memberId,
+        membership_user_name: memberId
+          ? selectedMember?.name ||
+            state.membership_user_name ||
+            currentTable?.membership_user_name ||
+            ""
+          : "",
+        membership_rewards: selectedRewards,
+        membership_reward: selectedRewards[0],
+        membership_rewards_settled: Boolean(currentTable?.membership_rewards_settled),
+        amount: $amount,
+        table_rates: `${$amt}`,
+        id: state?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
+        status: state?.status || "Active",
+      });
+    } catch (error) {
+      console.error("Unable to save the table session.", error);
+      setSaveError("Unable to save the session. Please try again.");
+    }
+  };
+
+  const close = () => setIsOpen(false);
+
   return (
-    <div
-      className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 max-h-screen overflow-scroll pt-10'
-      onClick={() => {
-        setIsOpen((prevState) => !prevState);
-      }}
+    <Modal
+      size='lg'
+      title={`${currentTable?.in ? "Edit" : "Time In ·"} ${currentTable?.label || "Table"}`}
+      closeOnBackdrop={false}
+      onClose={close}
+      footer={<FormButtons saveLabel={currentTable?.in ? "Save" : "Time In"} onClose={close} onSave={() => void save()} />}
     >
-      <Card
-        className='min-w-md p-5 cursor-default'
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
         <div className='flex flex-col gap-3 flex-1'>
           <div className='space-y-3'>
             {withMembership && (
@@ -271,12 +313,12 @@ export default function TableEdit({
                     <span className='font-semibold'>Membership</span>
                     {selectedMember && (
                       <>
-                        <span className='rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700'>
+                        <span className='rounded bg-muted px-2 py-0.5 text-sm font-semibold'>
                           {selectedMember.name}
                         </span>
                         <span
-                          className={clsx("rounded px-2 py-0.5 text-xs font-semibold", {
-                            "bg-emerald-100 text-emerald-800": (availableRewards?.freeHours ?? 0) > 0,
+                          className={clsx("rounded px-2 py-0.5 text-sm font-semibold", {
+                            "bg-accent text-accent-foreground": (availableRewards?.freeHours ?? 0) > 0,
                             "bg-slate-100 text-slate-600": (availableRewards?.freeHours ?? 0) <= 0,
                           })}
                         >
@@ -285,7 +327,7 @@ export default function TableEdit({
                       </>
                     )}
                     {isMemberPromoRate && (
-                      <span className='rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800'>
+                      <span className='rounded bg-accent px-2 py-0.5 text-sm font-semibold text-accent-foreground'>
                         ₱120/hr (9AM–3PM)
                       </span>
                     )}
@@ -342,10 +384,10 @@ export default function TableEdit({
                     </label>
                     {selectedMember && (
                       <div className='space-y-2'>
-                        <div className='flex flex-wrap items-center gap-2 text-xs'>
+                        <div className='flex flex-wrap items-center gap-2 text-sm'>
                           <span
                             className={clsx("rounded px-2 py-0.5 font-semibold", {
-                              "bg-emerald-100 text-emerald-800": (availableRewards?.freeHours ?? 0) > 0,
+                              "bg-accent text-accent-foreground": (availableRewards?.freeHours ?? 0) > 0,
                               "bg-slate-100 text-slate-600": (availableRewards?.freeHours ?? 0) <= 0,
                             })}
                           >
@@ -361,6 +403,7 @@ export default function TableEdit({
                         <div className='flex flex-wrap gap-2'>
                           <Button
                             type='button'
+                            size='xl'
                             variant={state.membership_rewards.includes("discount") ? "default" : "outline"}
                             disabled={
                               hasExistingDiscount ||
@@ -385,6 +428,7 @@ export default function TableEdit({
                           </Button>
                           <Button
                             type='button'
+                            size='xl'
                             variant={state.membership_rewards.includes("free_hour") ? "default" : "outline"}
                             className='cursor-pointer'
                             disabled={
@@ -431,15 +475,17 @@ export default function TableEdit({
                 )}
               </div>
             )}
-            <div className='text-lg font-black pb-1'>IN:</div>
+          </div>
+
+          <div className='grid gap-4 md:grid-cols-2'>
+          <div className='space-y-2'>
+            <div className='font-semibold'>Time in</div>
 
             <Input
               type='time'
-              id='time-picker-optional'
               step='1'
-              defaultValue={currentTime}
               value={dayjs(state?.in).format("HH:mm:ss")}
-              className='h-14 !text-4xl appearance-none bg-gray-100 font-bold [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none'
+              className='h-14 !text-3xl appearance-none bg-muted font-bold [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none'
               onChange={(e) =>
                 setState((prevState) => ({
                   ...prevState,
@@ -448,10 +494,11 @@ export default function TableEdit({
               }
             />
 
-            <div className='flex gap-2'>
+            <div className='flex flex-wrap gap-2'>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-700"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.in).add(2, "minute").format("YYYY/MM/DD HH:mm:ss");
@@ -465,11 +512,12 @@ export default function TableEdit({
                   });
                 }}
               >
-                +2 minutes
+                +2 min
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-700"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.in).add(3, "minute").format("YYYY/MM/DD HH:mm:ss");
@@ -483,11 +531,12 @@ export default function TableEdit({
                   });
                 }}
               >
-                +3 minutes
+                +3 min
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-700"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.in).add(5, "minute").format("YYYY/MM/DD HH:mm:ss");
@@ -501,14 +550,13 @@ export default function TableEdit({
                   });
                 }}
               >
-                +5 minutes
+                +5 min
               </Button>
               <Button
-                // size='sm'
-                // variant={"warning"}
-                className={clsx("cursor-pointer bg-flex gap-2 !bg-orange-500/80 text-white font-bold", {
-                  " !bg-orange-50 border-orange-400 text-orange-400": state?.is_happy_hour,
-                })}
+                size='xl'
+                variant={state?.is_happy_hour ? "default" : "outline"}
+                aria-pressed={Boolean(state?.is_happy_hour)}
+                className='cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = !state?.is_happy_hour
@@ -531,21 +579,19 @@ export default function TableEdit({
                   });
                 }}
               >
-                <HiSparkles className='h-3 w-3' />
+                <HiSparkles />
                 <div>Happy hour</div>
                 {state?.is_happy_hour && <IoClose />}
               </Button>
             </div>
           </div>
 
-          <div className='space-y-3 pt-5'>
-            <div className='text-lg font-black pb-1'>OUT:</div>
+          <div className='space-y-2'>
+            <div className='font-semibold'>Time out</div>
 
             <Input
               type='time'
-              id='time-picker-optional'
               step='1'
-              defaultValue=''
               value={dayjs(state?.out).format("HH:mm:ss")}
               onChange={(e) =>
                 setState((prevState) => ({
@@ -553,13 +599,14 @@ export default function TableEdit({
                   out: combineOutTime(prevState.in, e.target.value),
                 }))
               }
-              className='h-14 !text-4xl appearance-none bg-gray-100 font-bold [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none'
+              className='h-14 !text-3xl appearance-none bg-muted font-bold [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none'
             />
 
-            <div className='flex gap-2'>
+            <div className='flex flex-wrap gap-2'>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-700"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const freeHours = prevState.membership_rewards.includes("free_hour") ? 1 : 0;
@@ -577,8 +624,9 @@ export default function TableEdit({
                 1 hour
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-700"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const freeHours = prevState.membership_rewards.includes("free_hour") ? 1 : 0;
@@ -596,8 +644,9 @@ export default function TableEdit({
                 2 hours
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-700"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const freeHours = prevState.membership_rewards.includes("free_hour") ? 1 : 0;
@@ -615,10 +664,11 @@ export default function TableEdit({
                 3 hours
               </Button>
             </div>
-            <div className='flex gap-2 !-mt-1.5'>
+            <div className='flex flex-wrap gap-2'>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-500"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.out).add(2, "minute").format("YYYY/MM/DD HH:mm:ss");
@@ -630,11 +680,12 @@ export default function TableEdit({
                   });
                 }}
               >
-                +2 minutes
+                +2 min
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-500"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.out).add(3, "minute").format("YYYY/MM/DD HH:mm:ss");
@@ -646,11 +697,12 @@ export default function TableEdit({
                   });
                 }}
               >
-                +3 minutes
+                +3 min
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-500"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.out).add(5, "minute").format("YYYY/MM/DD HH:mm:ss");
@@ -662,11 +714,12 @@ export default function TableEdit({
                   });
                 }}
               >
-                +5 minutes
+                +5 min
               </Button>
               <Button
-                // size='sm'
-                className={"cursor-pointer bg-gray-500"}
+                size='xl'
+                variant='outline'
+                className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = dayjs(prevState?.out ? prevState?.out : prevState?.in)
@@ -680,26 +733,27 @@ export default function TableEdit({
                   });
                 }}
               >
-                +30 minutes
+                +30 min
               </Button>
             </div>
           </div>
         </div>
+        </div>
 
-        <div className='py-5'>
+        <div className='py-4'>
           <hr />
         </div>
 
         <div className='space-y-3'>
           <div className='space-y-1'>
-            <div className='font-semibold'>Others:</div>
+            <div className='font-semibold'>Food, drinks and others</div>
 
-            <div className='space-y-4'>
+            <div className='space-y-2'>
               {state?.others?.map((item, key) => {
                 return (
                   <div className='flex items-center gap-2' key={key}>
                     <InputSelect
-                      className='!w-80'
+                      className='min-w-0 flex-1'
                       value={item?.item}
                       options={inventoryOpts}
                       onAddClick={async (add) => {
@@ -760,7 +814,7 @@ export default function TableEdit({
                     />
                     <Input
                       placeholder='Amount'
-                      className='w-24'
+                      className='w-28 shrink-0'
                       type='number'
                       value={item?.amount}
                       onChange={(v) => {
@@ -783,7 +837,7 @@ export default function TableEdit({
                       <Button
                         size={"xl"}
                         aria-label='Add item'
-                        className='h-12 w-11 shrink-0 cursor-pointer'
+                        className='w-[44px] shrink-0 cursor-pointer'
                         onClick={() => {
                           setState((prevState) => ({
                             ...prevState,
@@ -807,7 +861,7 @@ export default function TableEdit({
                         size={"xl"}
                         variant='destructive'
                         aria-label='Remove item'
-                        className='h-12 w-11 shrink-0 cursor-pointer'
+                        className='w-[44px] shrink-0 cursor-pointer'
                         onClick={() => {
                           setState((prevState) => ({
                             ...prevState,
@@ -824,125 +878,11 @@ export default function TableEdit({
             </div>
           </div>
 
-          {/* {withPayment && (
-            <>
-              <br />
-
-              <div className='flex gap-2'>
-                <div className='w-24 font-semibold'>Payment:</div>
-
-                <div className='flex flex-col flex-1'>
-                  {state?.mop?.map((item, key) => (
-                    <div className='flex items-center gap-2' key={key}>
-                      <div className='flex flex-col'>
-                        <Input
-                          placeholder='Amount'
-                          className='!w-80'
-                          type='number'
-                          value={item?.amount}
-                          onChange={(v) => {
-                            // @ts-expect-error
-                            setState((prevState) => ({
-                              ...prevState,
-                              mop: prevState?.mop?.map((x, y) => {
-                                if (y === key) {
-                                  return {
-                                    ...x,
-                                    amount: v.target.value,
-                                  };
-                                }
-
-                                return x;
-                              }),
-                            }));
-                          }}
-                        />
-                        <small className='pt-px text-red-500 opacity-0'>RA</small>
-                      </div>
-                      <div className='flex flex-col'>
-                        <Payment
-                          mop={item?.label}
-                          className={clsx({
-                            "border-red-500":
-                              parseInt(item?.amount || "0") > 0 && (item?.label || "")?.length <= 0,
-                          })}
-                          onPayClick={(type) => {
-                            // @ts-expect-error
-                            setState((prevState) => ({
-                              ...prevState,
-                              mop: prevState?.mop?.map((x, y) => {
-                                if (y === key) {
-                                  return {
-                                    ...x,
-                                    label: type,
-                                  };
-                                }
-
-                                return x;
-                              }),
-                            }));
-                          }}
-                        />
-                        {parseInt(item?.amount || "0") > 0 && (item?.label || "")?.length <= 0 ? (
-                          <small className='pt-px text-red-500'>MOP is required.</small>
-                        ) : (
-                          <small className='pt-px text-red-500 opacity-0'>RA</small>
-                        )}
-                      </div>
-
-                      <div className='flex flex-col'>
-                        {state?.mop?.length === key + 1 && (
-                          <Button
-                            size={"xl"}
-                            className='w-20 font-bold cursor-pointer'
-                            onClick={() => {
-                              // @ts-expect-error
-                              setState((prevState) => ({
-                                ...prevState,
-                                mop: [
-                                  ...prevState?.mop,
-                                  {
-                                    label: "",
-                                    amount: "",
-                                    remarks: "",
-                                  },
-                                ],
-                              }));
-                            }}
-                          >
-                            <span>Add</span>
-                          </Button>
-                        )}
-                        {state?.mop?.length !== key + 1 && (
-                          <Button
-                            variant='destructive'
-                            size={"xl"}
-                            className='w-20 font-bold cursor-pointer'
-                            onClick={() => {
-                              // @ts-expect-error
-                              setState((prevState) => ({
-                                ...prevState,
-                                mop: prevState?.mop?.filter((x, y) => y !== key),
-                              }));
-                            }}
-                          >
-                            <span>Remove</span>
-                          </Button>
-                        )}
-                        <small className='pt-px text-red-500 opacity-0'>RA</small>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          )} */}
-
           <div className='space-y-1'>
-            <div className='font-semibold'>Remarks:</div>
+            <div className='font-semibold'>Remarks</div>
             <div className='flex-1'>
               <Textarea
-                placeholder='Type your message here.'
+                aria-label='Remarks'
                 className='w-full'
                 value={state?.remarks}
                 onChange={(v) => {
@@ -955,14 +895,13 @@ export default function TableEdit({
             </div>
           </div>
         </div>
-        <br />
-        <div className='space-y-1 pb-2 text-base'>
+        <div className='mt-4 space-y-1 rounded-lg bg-muted px-3 py-2'>
           <div className='flex flex-wrap items-center gap-2'>
-            <div className='w-24 font-semibold'>Total Hours:</div>
+            <div className='w-24 font-semibold'>Total time</div>
             <div className=''>
-              {result || "0"}
+              {result.trim() || "Open time (no time out yet)"}
               {state.membership_rewards.includes("free_hour") && (
-                <span className='ml-2 text-xs font-semibold text-amber-700'>
+                <span className='ml-2 text-sm font-semibold text-amber-700'>
                   (includes 1 free hour · {paidHoursCount} paid hr{paidHoursCount === 1 ? "" : "s"})
                 </span>
               )}
@@ -970,82 +909,13 @@ export default function TableEdit({
           </div>
           {withPayment && (state.out || state.is_happy_hour) && (
             <div className='flex flex-wrap items-center gap-2'>
-              <div className='w-24 font-semibold'>Table Rate:</div>
-              <div className='font-bold text-green-600'>₱{previewTableRate}.00</div>
+              <div className='w-24 font-semibold'>Table rate</div>
+              <div className='font-bold'>{peso(previewTableRate)}</div>
             </div>
           )}
         </div>
 
-        {saveError && (
-          <p role='alert' className='pb-2 text-sm font-semibold text-red-600'>
-            {saveError}
-          </p>
-        )}
-
-        <div className='flex gap-2'>
-          <Button
-            size='xl'
-            className={"flex-1 cursor-pointer"}
-            onClick={async () => {
-              setSaveError("");
-
-              const totalOthers = getTotalAmount(state?.others);
-              const selectedRewards = state.membership_rewards;
-              const $amt =
-                state.out || state.is_happy_hour
-                  ? calculateTableRate({
-                      inValue: state.in,
-                      outValue: state.out,
-                      isHappyHour: state.is_happy_hour,
-                      membershipUserId: memberId,
-                      rewards: selectedRewards,
-                    })
-                  : 0;
-              const $amount = $amt > 0 || totalOthers > 0 ? `${($amt || 0) + (totalOthers || 0)}` : "";
-
-              try {
-                if (selectedRewards.length > 0 && !memberId) {
-                  setSaveError("Select a membership user before applying a reward.");
-                  return;
-                }
-
-                await onConfirm({
-                  ...state,
-                  membership_user_id: memberId,
-                  membership_user_name: memberId
-                    ? selectedMember?.name ||
-                      state.membership_user_name ||
-                      currentTable?.membership_user_name ||
-                      ""
-                    : "",
-                  membership_rewards: selectedRewards,
-                  membership_reward: selectedRewards[0],
-                  membership_rewards_settled: Boolean(currentTable?.membership_rewards_settled),
-                  amount: $amount,
-                  table_rates: `${$amt}`,
-                  id: state?.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSSS"),
-                  status: state?.status || "Active",
-                });
-              } catch (error) {
-                console.error("Unable to save the table session.", error);
-                setSaveError("Unable to save the session. Please try again.");
-              }
-            }}
-          >
-            Confirm
-          </Button>
-          <Button
-            size='xl'
-            className={"flex-1 cursor-pointer"}
-            variant={"outline"}
-            onClick={() => {
-              setIsOpen((prevState) => !prevState);
-            }}
-          >
-            Cancel
-          </Button>
-        </div>
-      </Card>
-    </div>
+        <FormError>{saveError}</FormError>
+    </Modal>
   );
 }

@@ -1,8 +1,9 @@
 import React from "react";
 import dayjs from "dayjs";
-import { Card } from "@/components/ui/card";
+import { TotalLine } from "../shared/daily-totals";
+import { peso, Section } from "../shared/section";
 import storage, { onStorageChange } from "@/lib/localforage";
-import { convertCurrency, createDateFilter, parseAmount, roundToCentavos } from "@/lib/utils";
+import { createDateFilter, parseAmount, roundToCentavos } from "@/lib/utils";
 import {
   TBaleList,
   TLockerList,
@@ -76,9 +77,7 @@ const getMonthTotals = (month: MonthBreakdown) => {
     sumAmounts(month.filteredPlasada.filter((record) => !paidPendingPaymentIds.has(record.id || ""))) +
     sumAmounts(paidPendingPlasada);
   const totalBale = sumAmounts(month.filteredBale);
-  const paidUtang = month.filteredUtang.filter((entry) => Boolean(entry.paidAt));
   const unpaidUtang = month.filteredUtang.filter((entry) => !entry.paidAt);
-  const totalUtangPaid = sumAmounts(paidUtang.map((entry) => ({ amount: entry.paidAmount ?? entry.amount })));
   const totalUtangUnpaid = sumAmounts(unpaidUtang);
   const totalUtangIssued = sumAmounts(month.filteredUtang);
   const totalUtangPayments = sumAmounts(
@@ -100,7 +99,8 @@ const getMonthTotals = (month: MonthBreakdown) => {
     totalAmount,
     totalPendingPayments,
     totalBale,
-    totalUtangPaid,
+    totalUtangIssued,
+    totalUtangPayments,
     totalUtangUnpaid,
     totalExpenses,
     totalIncome: totalAmount - totalExpenses - totalBale - totalUtangIssued + totalUtangPayments,
@@ -127,21 +127,21 @@ const AuditSummary = ({ month }: { month: MonthBreakdown }) => {
       <div className='grid grid-cols-3 gap-3 rounded-lg border p-3'>
         <div>
           <div className='text-sm'>Income received</div>
-          <div className='text-lg font-bold text-green-600'>+{convertCurrency(totalIncome + totalOut, false)}</div>
+          <div className='text-lg font-bold text-primary'>+{peso(totalIncome + totalOut)}</div>
         </div>
         <div>
           <div className='text-sm'>Expenses, bale and utang</div>
-          <div className='text-lg font-bold text-red-500'>-{convertCurrency(totalOut, false)}</div>
+          <div className='text-lg font-bold text-red-700'>-{peso(totalOut)}</div>
         </div>
         <div>
           <div className='text-sm'>Balance</div>
-          <div className='text-lg font-bold'>{convertCurrency(totalIncome)}</div>
+          <div className='text-lg font-bold'>{peso(totalIncome)}</div>
         </div>
       </div>
       {pending.length > 0 && (
         <details className='rounded-lg border border-amber-300 bg-amber-50 p-3'>
           <summary className='cursor-pointer font-semibold'>
-            Pending, not yet received: {convertCurrency(totalPendingPayments)} ({pending.length})
+            Pending, not yet received: {peso(totalPendingPayments)} ({pending.length})
           </summary>
           <p className='pt-1 text-sm text-muted-foreground'>
             Not in the balance. Each one is added as income on the day it is paid.
@@ -155,7 +155,7 @@ const AuditSummary = ({ month }: { month: MonthBreakdown }) => {
                     ? `Plasada ${payment.remarks || ""}`
                     : [payment.name, payment.is_table ? "" : payment.item].filter(Boolean).join(" - ") || "Pending"}
                 </span>
-                <span className='font-semibold'>{convertCurrency(getAmount(payment.amount))}</span>
+                <span className='font-semibold'>{peso(getAmount(payment.amount))}</span>
               </li>
             ))}
           </ul>
@@ -485,84 +485,42 @@ export default function MonthlyRevenue() {
   }, [selectedAuditItem]);
 
   return (
-    <Card className='space-y-5 p-5'>
-      <h2 className='mb-2 text-lg font-bold'>Monthly Breakdown</h2>
-
-      <div className=''>
-        <Table>
-          <TableHeader className='bg-gray-100/80'>
-            <TableRow>
-              <TableHead className='font-bold px-2 text-gray-600'>MONTH</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL TABLE RATES</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL ORDERS</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL PLASADA</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL LOCKER</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL AMOUNT</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL PENDING PAYMENTS</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL BALE</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>PAID UTANG</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>UNPAID UTANG</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL EXPENSES</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TOTAL INCOME</TableHead>
-              <TableHead className='font-bold px-2 '></TableHead>
-            </TableRow>
-          </TableHeader>
-
-          <TableBody>
-            {myMonths?.length > 0 ? (
-              myMonths.map((item, key) => {
-                const totals = getMonthTotals(item);
-
-                return (
-                  <TableRow key={key}>
-                    <TableCell className='uppercase'>{item?.label}</TableCell>
-                    <TableCell>{convertCurrency(totals.totalTableRates)}</TableCell>
-                    <TableCell>{convertCurrency(totals.totalOrders)}</TableCell>
-                    <TableCell>{convertCurrency(totals.totalPlasada)}</TableCell>
-                    <TableCell>{convertCurrency(totals.totalLockerIncome)}</TableCell>
-
-                    <TableCell>{convertCurrency(totals.totalAmount)}</TableCell>
-                    <TableCell className='font-bold text-red-400'>
-                      -{convertCurrency(totals.totalPendingPayments, false)}
-                    </TableCell>
-                    <TableCell className='font-bold text-blue-500'>
-                      -{convertCurrency(totals.totalBale, false)}
-                    </TableCell>
-                    <TableCell className='font-bold text-green-500'>
-                      +{convertCurrency(totals.totalUtangPaid, false)}
-                    </TableCell>
-                    <TableCell className='font-bold text-red-500'>
-                      -{convertCurrency(totals.totalUtangUnpaid, false)}
-                    </TableCell>
-                    <TableCell className='text-red-400 font-bold'>
-                      -{convertCurrency(totals.totalExpenses, false)}
-                    </TableCell>
-                    <TableCell className='text-green-400 font-bold'>
-                      +{convertCurrency(totals.totalIncome, false)}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        className='cursor-pointer'
-                        onClick={() => {
-                          setSelectedAuditKey(null);
-                          setSelectedMonth(item);
-                        }}
-                      >
-                        View details
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            ) : (
-              <TableRow>
-                <TableCell colSpan={13} className='text-center pt-5 text-gray-400'>
-                  No data found...
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+    <Section title='Monthly breakdown'>
+      <div className='grid gap-3 md:grid-cols-2 xl:grid-cols-3'>
+        {[...myMonths].reverse().map((month) => {
+          const totals = getMonthTotals(month);
+          return (
+            <section key={month.label} aria-label={month.label} className='flex flex-col rounded-lg border p-4'>
+              <h3 className='pb-1 text-lg font-bold'>{month.label}</h3>
+              <TotalLine label='Tables' amount={totals.totalTableRates} />
+              <TotalLine label='Orders' amount={totals.totalOrders} />
+              <TotalLine label='Plasada' amount={totals.totalPlasada} />
+              <TotalLine label='Locker' amount={totals.totalLockerIncome} />
+              <TotalLine kind='total' label='Total received' amount={totals.totalAmount} />
+              <TotalLine kind='subtract' label='Expenses' amount={totals.totalExpenses} />
+              <TotalLine kind='subtract' label='Bale' amount={totals.totalBale} />
+              <TotalLine kind='subtract' label='Utang given' amount={totals.totalUtangIssued} />
+              <TotalLine label='Utang paid back' amount={totals.totalUtangPayments} />
+              <TotalLine kind='total' label='Income' amount={totals.totalIncome} />
+              <div className='mt-2 border-t border-dashed pt-1 text-sm text-muted-foreground'>
+                <TotalLine label='Pending payments (not in income)' amount={totals.totalPendingPayments} />
+                <TotalLine label="This month's utang still unpaid" amount={totals.totalUtangUnpaid} />
+              </div>
+              <Button
+                size='xl'
+                variant='outline'
+                className='mt-3 cursor-pointer'
+                aria-label={`View details of ${month.label}`}
+                onClick={() => {
+                  setSelectedAuditKey(null);
+                  setSelectedMonth(month);
+                }}
+              >
+                View details
+              </Button>
+            </section>
+          );
+        })}
       </div>
       <Dialog
         open={selectedMonth !== null}
@@ -586,7 +544,7 @@ export default function MonthlyRevenue() {
                   {selectedAuditItem.previousDate ? (
                     <>
                       Changes since{" "}
-                      <span className='text-blue-500'>
+                      <span className='text-sky-700'>
                         {dayjs(selectedAuditItem.previousDate).format("MMM D, YYYY h:mm A")}
                       </span>
                     </>
@@ -594,7 +552,7 @@ export default function MonthlyRevenue() {
                     "Changes since the start of the month"
                   )}{" "}
                   through{" "}
-                  <span className='text-blue-500'>
+                  <span className='text-sky-700'>
                     {dayjs(selectedAuditItem.date).format("MMM D, YYYY h:mm A")}
                   </span>
                   .
@@ -618,31 +576,31 @@ export default function MonthlyRevenue() {
                         <span
                           className={`font-semibold ${
                             selectedAuditItem.type === "Bale" || selectedAuditItem.type === "Utang"
-                                ? "text-blue-500"
-                                : "text-red-500"
+                                ? "text-sky-700"
+                                : "text-red-700"
                           }`}
                         >
                           -
-                          {convertCurrency(selectedAuditItem.amount)}
+                          {peso(selectedAuditItem.amount)}
                         </span>
                       </div>
                     </div>
                     <div className='text-right'>
                       <div className='text-sm'>Total Income before this entry</div>
-                      <div className='font-bold text-green-600'>
-                        +{convertCurrency(selectedAuditItem.totalIncomeBefore, false)}
+                      <div className='font-bold text-primary'>
+                        +{peso(selectedAuditItem.totalIncomeBefore)}
                       </div>
                       <div className='mt-2 text-sm'>
                         {selectedAuditItem.type === "Expense"
                           ? "Balance after this expense"
                           : "Balance after this entry"}
                       </div>
-                      <div className='font-bold text-green-500'>
-                        {convertCurrency(selectedAuditItem.currentAmount)}
+                      <div className='font-bold text-foreground'>
+                        {peso(selectedAuditItem.currentAmount)}
                       </div>
                       <div className='mt-2 text-sm'>Current month-to-date income</div>
-                      <div className='font-bold text-green-500'>
-                        {convertCurrency(getMonthTotals(selectedMonth).totalIncome)}
+                      <div className='font-bold text-foreground'>
+                        {peso(getMonthTotals(selectedMonth).totalIncome)}
                       </div>
                     </div>
                   </div>
@@ -651,13 +609,13 @@ export default function MonthlyRevenue() {
                   </Button>
                   <div className='max-h-[55vh] overflow-auto'>
                     <Table>
-                      <TableHeader className='sticky top-0 bg-gray-100/95'>
+                      <TableHeader className='sticky top-0 bg-muted'>
                         <TableRow>
                           <TableHead>Date &amp; time</TableHead>
                           <TableHead>Type</TableHead>
                           <TableHead>Description</TableHead>
                           <TableHead className='text-right'>Amount</TableHead>
-                          <TableHead className='text-right'>Balance after Expense</TableHead>
+                          <TableHead className='text-right'>Balance after</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -671,11 +629,11 @@ export default function MonthlyRevenue() {
                                   {event.description}
                                 </div>
                               </TableCell>
-                              <TableCell className='text-right font-medium text-green-600'>
-                                +{convertCurrency(event.amount, false)}
+                              <TableCell className='text-right font-medium text-primary'>
+                                +{peso(event.amount)}
                               </TableCell>
-                              <TableCell className='text-right font-semibold text-green-500'>
-                                {convertCurrency(event.currentAmount)}
+                              <TableCell className='text-right font-semibold text-foreground'>
+                                {peso(event.currentAmount)}
                               </TableCell>
                             </TableRow>
                           ))
@@ -695,14 +653,14 @@ export default function MonthlyRevenue() {
                   <AuditSummary month={selectedMonth} />
                   <div className='max-h-[55vh] overflow-auto'>
                     <Table>
-                      <TableHeader className='sticky top-0 bg-gray-100/95'>
+                      <TableHeader className='sticky top-0 bg-muted'>
                         <TableRow>
                           <TableHead>Date &amp; time</TableHead>
                           <TableHead>Type</TableHead>
                           <TableHead>Description</TableHead>
-                          <TableHead className='text-right'>Total Income before expense</TableHead>
+                          <TableHead className='text-right'>Income before</TableHead>
                           <TableHead className='text-right'>Amount</TableHead>
-                          <TableHead className='text-right'>Balance after Expense </TableHead>
+                          <TableHead className='text-right'>Balance after</TableHead>
                           <TableHead></TableHead>
                         </TableRow>
                       </TableHeader>
@@ -713,11 +671,11 @@ export default function MonthlyRevenue() {
 
                             return (
                               <TableRow key={item.key}>
-                                <TableCell>{dayjs(item.date).format("MMM D, YYYY h:mm A")}</TableCell>
+                                <TableCell>{dayjs(item.date).format("MMM D, h:mm A")}</TableCell>
                                 <TableCell
                                   className={
                                     item.type === "Bale" || item.type === "Utang"
-                                      ? "text-blue-500"
+                                      ? "text-sky-700"
                                       : ""
                                   }
                                 >
@@ -726,25 +684,25 @@ export default function MonthlyRevenue() {
                                 <TableCell className='max-w-72 whitespace-normal'>
                                   {item.description}
                                 </TableCell>
-                                <TableCell className='text-right font-medium text-green-600'>
-                                  +{convertCurrency(item.totalIncomeBefore, false)}
+                                <TableCell className='text-right font-medium text-primary'>
+                                  +{peso(item.totalIncomeBefore)}
                                 </TableCell>
                                 <TableCell
                                   className={`text-right font-medium ${
                                     item.type === "Bale" || item.type === "Utang"
-                                      ? "text-blue-500"
-                                      : "text-red-500"
+                                      ? "text-sky-700"
+                                      : "text-red-700"
                                   }`}
                                 >
                                   -
-                                  {convertCurrency(item.amount, false)}
+                                  {peso(item.amount)}
                                 </TableCell>
-                                <TableCell className='text-right font-semibold text-green-500'>
-                                  {convertCurrency(item.currentAmount)}
+                                <TableCell className='text-right font-semibold text-foreground'>
+                                  {peso(item.currentAmount)}
                                 </TableCell>
                                 <TableCell className='text-right'>
                                   {auditEventCount > 0 && (
-                                    <Button size='sm' onClick={() => setSelectedAuditKey(item.key)}>
+                                    <Button variant='outline' className='cursor-pointer' onClick={() => setSelectedAuditKey(item.key)}>
                                       View details ({auditEventCount})
                                     </Button>
                                   )}
@@ -768,6 +726,6 @@ export default function MonthlyRevenue() {
           )}
         </DialogContent>
       </Dialog>
-    </Card>
+    </Section>
   );
 }

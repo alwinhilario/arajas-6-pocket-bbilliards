@@ -46,3 +46,14 @@ export const combineOutTime = (inValue: string, timeValue: string) => {
   if (outTime.isBefore(inTime)) outTime = outTime.add(1, "day");
   return outTime.format("YYYY/MM/DD HH:mm:ss");
 };
+
+/** "1 hour and 30 minutes", or an empty string without a duration. */
+export const formatDuration = (inValue: string, outValue: string) => {
+  const { hours, minutes } = getTableDuration(inValue, outValue);
+  return [
+    hours > 0 && `${hours} hour${hours === 1 ? "" : "s"}`,
+    minutes > 0 && `${minutes} minute${minutes === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+};

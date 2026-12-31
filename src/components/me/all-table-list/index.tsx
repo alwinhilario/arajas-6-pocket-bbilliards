@@ -1,21 +1,17 @@
 import React from "react";
-import { Card } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { TTableOpts, TTableOptsData } from "../tables/types";
-import { Badge } from "@/components/ui/badge";
-import { convertCurrency, filterObject, parseAmount } from "@/lib/utils";
+import { filterObject, getTotalAmount, parseAmount } from "@/lib/utils";
 import { saveTimedOutTable } from "@/lib/table-pending";
 import { SESSION_CONTEXT } from "@/app/provider";
 import dayjs from "dayjs";
-import { Button } from "@/components/ui/button";
-import { IoWarning } from "react-icons/io5";
+import { EmptyState, RecordList, RecordRow, Section } from "../shared/section";
+import { describeTable } from "../tables/table-summary";
 import TableEdit from "../tables/table-edit";
-import { getTableMembershipRewards } from "@/lib/membership-rewards";
 
 export default function AllTableList() {
   const [tables, setTables] = React.useState<TTableOpts>([]);
-  const [isOpen, setIsOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<TTableOptsData | null>(null);
 
   React.useEffect(() => {
     const load = async () => {
@@ -43,202 +39,38 @@ export default function AllTableList() {
   });
 
   return (
-    <Card className='pt-0'>
-      {isOpen && (
-        <div
-          className='fixed bg-black/90 top-0 left-0 h-screen w-screen flex justify-center items-start cursor-pointer z-50 pt-60'
-          onClick={() => {
-            setIsOpen((prevState) => !prevState);
-          }}
-        >
-          <Card
-            className='p-5 cursor-default'
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <div className='font-black text-orange-400 text-2xl'>Warning:</div>
-            <div className='text-base pb-5'>
-              <div>
-                Are you sure you want to permanently delete <b>Table Daily?</b>
-              </div>
-              <div className='text-gray-500'>
-                <small>
-                  <i>This is only used for early testing.</i>
-                </small>
-              </div>
-            </div>
-
-            <div className='flex gap-2'>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                onClick={async () => {
-                  await storage.setItem("all_tables_list", []);
-                  setIsOpen(!isOpen);
-                }}
-              >
-                Confirm
-              </Button>
-              <Button
-                size={"xl"}
-                className={"cursor-pointer flex-1"}
-                variant={"outline"}
-                onClick={() => {
-                  setIsOpen(!isOpen);
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </Card>
-        </div>
+    <Section
+      title='Finished tables today'
+      description='Tables that were timed out since 11 AM.'
+      total={getTotalAmount(filtered)}
+    >
+      {filtered.length > 0 ? (
+        <RecordList>
+          {filtered.map((table) => (
+            <RecordRow
+              key={table.id}
+              title={table.label}
+              detail={describeTable(table)}
+              amount={parseAmount(table.amount)}
+              onEdit={() => setEditing(table)}
+            />
+          ))}
+        </RecordList>
+      ) : (
+        <EmptyState>No finished tables yet today.</EmptyState>
       )}
 
-      {/* <div className='flex items-center gap-2 text-lg font-bold p-5 pb-0'>
-        <div className='flex-1'>Table Daily </div>
-        <div>
-          <Button
-            variant={"warning"}
-            className={"cursor-pointer font-bold"}
-            size={"xl"}
-            onClick={() => {
-              setIsOpen(!isOpen);
-            }}
-          >
-            <IoWarning className='h-5 w-5' />
-            <div>Reset</div>
-          </Button>
-        </div>
-      </div> */}
-
-      <div className='max-h-[290px] overflow-y-auto relative'>
-        <Table>
-          <TableHeader className='bg-gray-100/80'>
-            <TableRow>
-              <TableHead className='font-bold px-2 text-gray-600'>TABLE NO.</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>TIMED OUT AT</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>IN</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>OUT</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>MOP</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>AMOUNT</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>STATUS</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>UPDATED AT</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'>REMARKS</TableHead>
-              <TableHead className='font-bold px-2 text-gray-600'></TableHead>
-            </TableRow>
-          </TableHeader>
-
-          <TableBody>
-            {filtered?.length > 0 ? (
-              filtered.map((user, key) => <TableData user={user} key={key} />)
-            ) : (
-              <TableRow>
-                <TableCell colSpan={7} className='text-center pt-5 text-gray-400'>
-                  No data found...
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </Card>
+      {editing && (
+        <TableEdit
+          setIsOpen={() => setEditing(null)}
+          currentTable={editing}
+          withPayment
+          onConfirm={async (changes) => {
+            await saveTimedOutTable(editing, changes);
+            setEditing(null);
+          }}
+        />
+      )}
+    </Section>
   );
 }
-
-const TableData = ({ user }) => {
-  const [isOpen, setIsOpen] = React.useState(false);
-  const [currentTable, setCurrentTable] = React.useState<TTableOptsData>(user);
-
-  return (
-    <TableRow>
-      <TableCell className='font-medium'>{user.label}</TableCell>
-
-      <TableCell>
-        {isOpen && (
-          <TableEdit
-            setIsOpen={setIsOpen}
-            currentTable={currentTable}
-            withPayment
-            onConfirm={async (data) => {
-              await saveTimedOutTable(user, data);
-              setIsOpen(!isOpen);
-            }}
-          />
-        )}
-        <div className=''>{user?.timed_out_at || "--"}</div>
-      </TableCell>
-      <TableCell>
-        <div className=''>
-          {dayjs(user.in)?.isValid() ? dayjs(user.in).format("MMM DD, YYYY - hh:mm A") : "--"}
-        </div>
-      </TableCell>
-      <TableCell>
-        <div className=''>
-          {dayjs(user.out)?.isValid() ? dayjs(user.out).format("MMM DD, YYYY - hh:mm A") : "--"}
-        </div>
-      </TableCell>
-
-      <TableCell className='capitalize break-all'>
-        <div className=''>
-          {user.mop?.some((x) => parseAmount(x?.amount) > 0)
-            ? user?.mop?.map((y) => `${y?.label} (${convertCurrency(parseAmount(y?.amount))})`)?.join("/")
-            : "--"}
-        </div>
-      </TableCell>
-      <TableCell>{user.amount?.length > 0 ? convertCurrency(parseAmount(user.amount)) : "--"}</TableCell>
-      <TableCell>
-        <div className=''>
-          {{
-            Active: <Badge variant={"success"}>{user.status}</Badge>,
-            "Timed out": (
-              <Badge className='text-gray-600' variant={"secondary"}>
-                {user.status}
-              </Badge>
-            ),
-          }?.[user.status] || "--"}
-        </div>
-      </TableCell>
-      <TableCell>{user?.updated_at || "--"}</TableCell>
-      <TableCell>
-        <div className='space-y-1'>
-          {(() => {
-            const rewards = getTableMembershipRewards(user);
-            if (rewards.length > 0) {
-              return (
-                <div className='w-fit rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900'>
-                  CLAIMED ·{" "}
-                  {rewards
-                    .map((reward) => (reward === "discount" ? "₱50 DISCOUNT" : "FREE 1 HOUR"))
-                    .join(" + ")}
-                  {user.membership_user_name ? ` · ${user.membership_user_name}` : ""}
-                </div>
-              );
-            }
-            if (user.membership_user_id) {
-              return (
-                <div className='w-fit rounded bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-900'>
-                  MEMBER · {user.membership_user_name || "Member"}
-                </div>
-              );
-            }
-            return null;
-          })()}
-          <div>{user.remarks || "--"}</div>
-        </div>
-      </TableCell>
-
-      <TableCell>
-        <Button
-          className={"px-5 font-semibold cursor-pointer h-9"}
-          onClick={() => {
-            setCurrentTable(user);
-            setIsOpen(!isOpen);
-          }}
-        >
-          Edit
-        </Button>
-      </TableCell>
-    </TableRow>
-  );
-};

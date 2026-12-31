@@ -289,7 +289,7 @@ function AuditItem({ audit }: { audit: TournamentAudit }) {
                       >
                         <span className='truncate'>{playerById.get(playerId || "")?.name}</span>
                         {isWinner && (
-                          <span className='rounded bg-green-100 px-1.5 text-xs text-green-700'>Won</span>
+                          <span className='rounded bg-primary px-1.5 text-xs text-primary-foreground'>Won</span>
                         )}
                       </div>
                     );
@@ -817,12 +817,7 @@ export default function Tournament() {
       <Card className='space-y-2 p-5'>
         <div className='flex flex-wrap items-center justify-between gap-3'>
           <div>
-            <h2 className='flex items-center gap-2 text-lg font-bold'>
-              <MdEmojiEvents className='text-amber-500' /> Tournament
-            </h2>
-            <p className='text-sm text-muted-foreground'>
-              {tournament.players.length} players
-            </p>
+            <h2 className='text-lg font-bold'>Players ({tournament.players.length})</h2>
           </div>
           <div className='flex flex-wrap gap-2'>
             <Button
@@ -840,7 +835,6 @@ export default function Tournament() {
               disabled={tournament.players.length < 2}
               onClick={() => setIsRandomizeDialogOpen(true)}
               size='xl'
-              variant='warning'
               className='cursor-pointer'
             >
               <MdShuffle /> Randomize bracket
@@ -866,9 +860,8 @@ export default function Tournament() {
             <div>
               <h3 className='text-lg font-bold'>{describeBracket(firstRoundMatches * 2)} Single Elimination</h3>
               <p className='text-sm text-muted-foreground'>
-                Click Start when a match begins so staff can see who is already playing. Click a player slot
-                to select a winner. Use the swap icon to change bracket positions or the pencil to edit a
-                player name.
+                Tap Start when a match begins. Tap a player to make them the winner. The arrows swap two players
+                and the pencil changes a name.
               </p>
               <div className='mt-2 flex flex-wrap gap-2 text-xs font-semibold'>
                 <span className='rounded-full border bg-gray-50 px-3 py-1'>
@@ -892,7 +885,7 @@ export default function Tournament() {
               variant='outline'
               className='cursor-pointer'
             >
-              <MdRefresh /> {isAuditing ? "Saving audit..." : "Audit & Refresh"}
+              <MdRefresh /> {isAuditing ? "Saving..." : "Save to history and start new"}
             </Button>
             {auditError && (
               <p role='alert' className='w-full text-right text-xs text-red-700'>
@@ -901,7 +894,7 @@ export default function Tournament() {
             )}
           </div>
           <div className='w-full overflow-x-auto'>
-            <div className='w-full' style={{ minWidth: columnCount > 7 ? `${columnCount * 10.4}rem` : undefined }}>
+            <div className='w-full' style={{ minWidth: `${columnCount * 12.5}rem` }}>
               <div
                 className='grid gap-1 text-center text-xs font-bold uppercase text-gray-600'
                 style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
@@ -1059,14 +1052,14 @@ export default function Tournament() {
                                           size='sm'
                                           variant='ghost'
                                           aria-label={`Switch ${player?.name || "player"} in bracket`}
-                                          className='shrink-0'
+                                          className='h-10 w-9 shrink-0 p-0'
                                           onClick={(event) => {
                                             event.stopPropagation();
                                             setSwitchingPlayerId(playerId);
                                             setSwitchTargetId("");
                                           }}
                                         >
-                                          <HiOutlineSwitchHorizontal className='h-10 w-10' />
+                                          <HiOutlineSwitchHorizontal className='size-5' />
                                         </Button>
                                       )}
                                       <Button
@@ -1074,13 +1067,13 @@ export default function Tournament() {
                                         size='icon-xs'
                                         variant='ghost'
                                         aria-label={`Edit ${player?.name || "bracket slot"}`}
-                                        className='shrink-0'
+                                        className='h-10 w-9 shrink-0'
                                         onClick={(event) => {
                                           event.stopPropagation();
                                           startEditingSlot(roundIndex, matchIndex, playerIndex, playerId);
                                         }}
                                       >
-                                        <MdEdit />
+                                        <MdEdit className='size-5' />
                                       </Button>
                                     </div>
                                   )}
@@ -1094,9 +1087,9 @@ export default function Tournament() {
                             type='button'
                             aria-pressed={Boolean(match.started)}
                             aria-label={match.started ? `Mark match as not started` : `Start match`}
-                            className={`absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer border px-3 py-1 text-xs font-medium select-none ${
+                            className={`absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer border px-4 py-1.5 text-sm font-semibold select-none ${
                               match.started
-                                ? "border-green-600 bg-green-600 text-white hover:bg-green-700"
+                                ? "border-primary bg-primary text-primary-foreground hover:bg-primary"
                                 : "bg-white border-gray-400 hover:bg-gray-50"
                             }`}
                             onClick={(event) => {
