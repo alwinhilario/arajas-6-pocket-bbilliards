@@ -27,6 +27,10 @@ export const groupByDate = <T extends DatedRecord>(items: T[], format: string): 
   return [...groups];
 };
 
+/** The heading of a "YYYY-MM" group. */
+export const getMonthTitle = (month: string) => (month ? dayjs(`${month}-01`).format("MMMM YYYY") : "No date");
+export const countEntries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
+
 /** Lists records under a clear header for each day, newest day first. `renderItem` returns a list item. */
 export default function DayGroups<T extends DatedRecord>({
   items,

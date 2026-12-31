@@ -12,25 +12,25 @@ import {
   getTableMembershipRewards,
   settleMembershipForPaidTable,
 } from "@/lib/membership-rewards";
+import { getPaidOrders, withOrderPayments } from "@/lib/order-payments";
 import { cn, getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { ConfirmModal } from "../shared/modal";
+import { peso } from "../shared/section";
 import { formatRemaining, getTableStatus, STATUS_CLASSES } from "./table-status";
 import TableSummary from "./table-summary";
 import TableTimeout from "./table-timeout";
 import TableTransfer from "./table-transfer";
 import type { TOtherOrdersOpts, TTableOpts, TTableOptsData } from "./types";
 
-// On a solid card the muted text and lines turn white too.
+// The border carries the color, with a faint tint of it behind the text.
 const CARD_CLASSES = {
   free: "",
-  open: "border-2 border-blue-700 bg-blue-700 font-semibold text-white [--border:rgb(255_255_255/0.6)] [--muted-foreground:white]",
-  playing: "border-2 border-primary",
-  // Black text here: white cannot be read on yellow.
-  ending:
-    "border-2 border-[#ffc800] bg-[#ffc800] font-semibold text-black [--border:rgb(0_0_0/0.25)] [--muted-foreground:black]",
-  over: "border-2 border-[#cf2324] bg-[#cf2324] font-semibold text-white [--border:rgb(255_255_255/0.6)] [--muted-foreground:white]",
+  open: "border-3 border-blue-700 bg-blue-50",
+  playing: "border-3 border-primary",
+  ending: "border-3 border-[#ffc800] bg-[#fff9e0]",
+  over: "border-3 border-red-400 bg-red-50",
 };
 
 interface IProps {
@@ -54,8 +54,9 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
 
   const { status, remainingMs } = getTableStatus(data, now);
   const isInUse = status !== "free";
-  const isSolid = status === "open" || status === "ending" || status === "over";
-  const whiteButton = isSolid && "bg-white text-foreground hover:bg-white/90";
+  const paidOrdersTotal = getTotalAmount(getPaidOrders(data));
+  const isTinted = status === "open" || status === "ending" || status === "over";
+  const whiteButton = isTinted && "bg-white text-foreground hover:bg-white/90";
   const openEdit = () => {
     setCurrentTable(data);
     setIsOpen(true);
@@ -123,6 +124,11 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
           }}
         >
           The time and orders on this table are deleted and nothing is charged.
+          {paidOrdersTotal > 0 && (
+            <strong className='mt-2 block text-destructive'>
+              {peso(paidOrdersTotal)} was already paid for orders here. It will not be counted in the income.
+            </strong>
+          )}
         </ConfirmModal>
       )}
 
@@ -172,12 +178,13 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
               ...updatedTable,
               ...dataCb,
               id: tableId,
+              mop: withOrderPayments(updatedTable),
               status: "Timed out",
               timed_out_at: dayjs().format("MMM DD, YYYY - hh:mm A"),
             };
 
             const totalDue = parseAmount(timedOutTable?.amount);
-            const mopTotalAmount = getTotalAmount(dataCb?.mop);
+            const mopTotalAmount = getTotalAmount(timedOutTable.mop);
             const isPaidAtTimeout = mopTotalAmount >= totalDue;
 
             let membershipSettled = false;
@@ -301,9 +308,7 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
         <div className='flex items-center gap-2'>
           <h2 className='flex-1 text-xl font-bold'>{data.label}</h2>
           <span
-            className={cn("rounded-md border px-2 py-0.5 font-semibold tabular-nums", STATUS_CLASSES[status], {
-              "border-white bg-white text-foreground": isSolid,
-            })}
+            className={cn("rounded-md border px-2 py-0.5 font-semibold tabular-nums", STATUS_CLASSES[status])}
           >
             {formatRemaining(status, remainingMs)}
           </span>
@@ -340,7 +345,11 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
             <Button size='xl' variant='outline' className={cn("cursor-pointer", whiteButton)} onClick={openEdit}>
               <Pencil /> Edit
             </Button>
-            <Button size='xl' className='cursor-pointer font-semibold' onClick={() => setIsOpenTimeout(true)}>
+            <Button
+              size='xl'
+              className={cn("cursor-pointer", STATUS_CLASSES[status], "font-semibold")}
+              onClick={() => setIsOpenTimeout(true)}
+            >
               <LogOut /> Time Out
             </Button>
             <Button size='xl' variant='outline' className={cn("cursor-pointer", whiteButton)} onClick={() => setIsOpenTransfer(true)}>
@@ -349,7 +358,7 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
             <Button
               size='xl'
               variant='destructive'
-              className={cn("cursor-pointer border-border", isSolid && "bg-white hover:bg-white/90")}
+              className={cn("cursor-pointer border-border", isTinted && "bg-white hover:bg-white/90")}
               onClick={() => setIsCancel(true)}
             >
               <X /> Clear

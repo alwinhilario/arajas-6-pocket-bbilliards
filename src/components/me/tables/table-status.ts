@@ -8,10 +8,10 @@ const ENDING_SOON_MS = 15 * 60_000;
 
 export const STATUS_CLASSES: Record<TableStatus, string> = {
   free: "border-border bg-card text-muted-foreground",
-  open: "border-blue-700 bg-blue-700 text-white",
+  open: "border-blue-700 bg-blue-700 text-white hover:bg-blue-700",
   playing: "border-primary bg-primary text-primary-foreground",
-  ending: "border-[#ffc800] bg-[#ffc800] font-semibold text-black",
-  over: "border-[#cf2324] bg-[#cf2324] text-white",
+  ending: "border-[#ffc800] bg-[#ffc800] font-semibold text-black hover:bg-[#ffc800]",
+  over: "border-[#cf2324] bg-[#cf2324] text-white hover:bg-[#cf2324]",
 };
 
 export const getTableStatus = (

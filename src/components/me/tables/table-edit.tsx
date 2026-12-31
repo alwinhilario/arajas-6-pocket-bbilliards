@@ -1,9 +1,10 @@
-import { cn } from "@/lib/utils";
+import { cn, getTotalAmount, parseAmount } from "@/lib/utils";
 import React from "react";
 import dayjs from "dayjs";
 import { Button } from "../../ui/button";
 import { FormButtons, FormError, Modal } from "../shared/modal";
 import { peso } from "../shared/section";
+import Payment from "../payment";
 import { Input } from "../../ui/input";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import duration from "dayjs/plugin/duration";
@@ -14,7 +15,6 @@ import { isEmpty } from "lodash";
 import { INVENTORY_OPTS } from "@/app/constants";
 import { Textarea } from "@/components/ui/textarea";
 import { TInventoryList, TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
-import { getTotalAmount } from "@/lib/utils";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { HiSparkles } from "react-icons/hi2";
 import { IoClose } from "react-icons/io5";
@@ -76,6 +76,7 @@ export default function TableEdit({
         quantity: "1",
         amount: "",
         remarks: "",
+        mop: "",
       },
     ],
     mop: [
@@ -734,9 +735,12 @@ export default function TableEdit({
 
             <div className='space-y-2'>
               {state?.others?.map((item, key) => {
+                // A paid order is locked so its payment always matches what was ordered.
+                const isPaid = !withPayment && Boolean(item?.mop);
                 return (
                   <div className='flex items-center gap-2' key={key}>
                     <InputSelect
+                      disabled={isPaid}
                       className='min-w-0 flex-1'
                       value={item?.item}
                       options={inventoryOpts}
@@ -774,6 +778,7 @@ export default function TableEdit({
                       }}
                     />
                     <QuantityStepper
+                      disabled={isPaid}
                       value={item?.quantity}
                       onChange={(quantity) => {
                         setState((prevState) => ({
@@ -798,7 +803,9 @@ export default function TableEdit({
                     />
                     <Input
                       placeholder='Amount'
-                      className='w-28 shrink-0'
+                      aria-label='Amount'
+                      className='w-24 shrink-0'
+                      disabled={isPaid}
                       type='number'
                       value={item?.amount}
                       onChange={(v) => {
@@ -817,6 +824,19 @@ export default function TableEdit({
                         }));
                       }}
                     />
+                    {!withPayment && (
+                      <Payment
+                        mop={item?.mop || ""}
+                        readOnly={parseAmount(item?.amount) <= 0}
+                        className={cn({ "opacity-50": parseAmount(item?.amount) <= 0 })}
+                        onPayClick={(mop) => {
+                          setState((prevState) => ({
+                            ...prevState,
+                            others: prevState.others.map((other, index) => (index === key ? { ...other, mop } : other)),
+                          }));
+                        }}
+                      />
+                    )}
                     {state?.others?.length === key + 1 && (
                       <Button
                         size={"xl"}
@@ -832,6 +852,7 @@ export default function TableEdit({
                                 quantity: "1",
                                 amount: "",
                                 remarks: "",
+                                mop: "",
                               },
                             ],
                           }));
@@ -845,6 +866,7 @@ export default function TableEdit({
                         size={"xl"}
                         variant='destructive'
                         aria-label='Remove item'
+                        disabled={isPaid}
                         className='w-[44px] shrink-0 cursor-pointer'
                         onClick={() => {
                           setState((prevState) => ({

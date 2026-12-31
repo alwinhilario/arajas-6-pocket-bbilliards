@@ -48,7 +48,8 @@ type Entry = TOutList[number];
 
 export type FormTarget =
   | { kind: "order"; record: TOtherOrdersOptsData | null; unpaid?: boolean }
-  | { kind: "expense"; record: Entry | null; isOverall?: boolean }
+  /** `month` ("YYYY-MM") asks for the date, to add an expense to that month. */
+  | { kind: "expense"; record: Entry | null; isOverall?: boolean; month?: string }
   | { kind: "remark" | "plasada"; record: Entry | null }
   | { kind: "locker"; record: TLockerPaymentRecord | null }
   | { kind: "table"; record: null };
@@ -77,6 +78,12 @@ const getDefaultTime = (dayStart: dayjs.Dayjs) => {
   return !now.isBefore(dayStart) && now.isBefore(dayStart.add(1, "day")) ? now.format("HH:mm") : "12:00";
 };
 
+/** Today for the current month, or the last day of another month. */
+const getDefaultDay = (month: string) => {
+  const today = dayjs();
+  return today.format("YYYY-MM") === month ? today.format("YYYY-MM-DD") : dayjs(`${month}-01`).endOf("month").format("YYYY-MM-DD");
+};
+
 /** Adds or edits one record of the opened day. */
 export default function RecordForm({
   target,
@@ -91,6 +98,7 @@ export default function RecordForm({
 }) {
   const { kind, record } = target;
   const isOverall = target.kind === "expense" && Boolean(target.isOverall);
+  const month = target.kind === "expense" && !target.record ? target.month : undefined;
   const isUnpaid = target.kind === "order" && Boolean(target.unpaid);
   const values = (record || {}) as Partial<TOtherOrdersOptsData & Entry>;
   const originalTime = values.date ? dayjs(values.date).format("HH:mm") : "";
@@ -105,6 +113,7 @@ export default function RecordForm({
     remarks: values.remarks || "",
     time: originalTime || getDefaultTime(dayStart),
     timeOut: "",
+    day: month ? getDefaultDay(month) : "",
     table: "",
     memberId: "",
     rewards: [] as MembershipReward[],
@@ -161,6 +170,7 @@ export default function RecordForm({
 
   const getProblem = () => {
     if (!form.time) return "Enter the time.";
+    if (month && !form.day.startsWith(`${month}-`)) return `Pick a date in ${dayjs(`${month}-01`).format("MMMM YYYY")}.`;
     if (kind === "remark") return form.label.trim() || form.remarks.trim() ? "" : "Enter a label or remarks.";
     if (kind === "table") {
       if (!form.table) return "Select a table.";
@@ -174,7 +184,10 @@ export default function RecordForm({
   };
 
   const save = async () => {
-    const date = toDayTime(dayStart, form.time);
+    const now = dayjs();
+    const date = month
+      ? dayjs(`${form.day} ${form.day === now.format("YYYY-MM-DD") ? now.format("HH:mm") : "12:00"}`)
+      : toDayTime(dayStart, form.time);
     // An unchanged time keeps the exact original date.
     const recordDate = values.date && form.time === originalTime ? values.date : date.format(RECORD_DATE);
     const id = values.id || dayjs().format("YYYY/MM/DD HH:mm:ss.SSS");
@@ -282,7 +295,7 @@ export default function RecordForm({
     <Modal
       size='sm'
       title={title}
-      description={`For ${dayStart.format("ddd, MMM D, YYYY")}`}
+      description={`For ${month ? dayjs(`${month}-01`).format("MMMM YYYY") : dayStart.format("ddd, MMM D, YYYY")}`}
       closeOnBackdrop={false}
       onClose={onClose}
       footer={<FormButtons isSaving={isSaving} onClose={onClose} onSave={() => void submit()} />}
@@ -310,27 +323,21 @@ export default function RecordForm({
                   }
                 />
               </Field>
-              <Field label='Quantity'>
-                <QuantityStepper
-                  value={form.quantity}
-                  onChange={(quantity) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      quantity,
-                      amount: computeAmountForQuantity(
-                        inventory,
-                        previous.item,
-                        previous.quantity,
-                        quantity,
-                        previous.amount,
-                      ),
-                    }))
-                  }
-                />
-              </Field>
             </>
           )}
 
+          {month && (
+            <Field label='Date'>
+              <Input
+                aria-label='Date'
+                type='date'
+                min={`${month}-01`}
+                max={dayjs(`${month}-01`).endOf("month").format("YYYY-MM-DD")}
+                value={form.day}
+                onChange={(event) => change({ day: event.target.value })}
+              />
+            </Field>
+          )}
           {(kind === "expense" || kind === "remark") && (
             <Field label={kind === "expense" ? "Description" : "Label"}>
               <Input
@@ -393,16 +400,17 @@ export default function RecordForm({
             </Field>
           )}
 
-          <div className='grid grid-cols-2 gap-3'>
-            <Field label={kind === "table" ? "Time In" : "Time"}>
-              <Input
-                aria-label={kind === "table" ? "Time In" : "Time"}
-                type='time'
-                value={form.time}
-                onChange={(event) => change({ time: event.target.value })}
-              />
-            </Field>
-            {kind === "table" && (
+          {/* Only a table needs its times typed in. Other records save the time by themselves. */}
+          {kind === "table" && (
+            <div className='grid grid-cols-2 gap-3'>
+              <Field label='Time In'>
+                <Input
+                  aria-label='Time In'
+                  type='time'
+                  value={form.time}
+                  onChange={(event) => change({ time: event.target.value })}
+                />
+              </Field>
               <Field label='Time Out'>
                 <Input
                   aria-label='Time Out'
@@ -411,18 +419,42 @@ export default function RecordForm({
                   onChange={(event) => change({ timeOut: event.target.value })}
                 />
               </Field>
-            )}
-            {kind !== "table" && kind !== "remark" && (
-              <Field label='Amount'>
-                <Input
-                  aria-label='Amount'
-                  type='number'
-                  value={form.amount}
-                  onChange={(event) => change({ amount: event.target.value })}
-                />
-              </Field>
-            )}
-          </div>
+            </div>
+          )}
+          {kind !== "table" && kind !== "remark" && (
+            <div className='flex gap-3'>
+              {kind === "order" && (
+                <Field label='Quantity'>
+                  <QuantityStepper
+                    value={form.quantity}
+                    onChange={(quantity) =>
+                      setForm((previous) => ({
+                        ...previous,
+                        quantity,
+                        amount: computeAmountForQuantity(
+                          inventory,
+                          previous.item,
+                          previous.quantity,
+                          quantity,
+                          previous.amount,
+                        ),
+                      }))
+                    }
+                  />
+                </Field>
+              )}
+              <div className='min-w-0 flex-1'>
+                <Field label='Amount'>
+                  <Input
+                    aria-label='Amount'
+                    type='number'
+                    value={form.amount}
+                    onChange={(event) => change({ amount: event.target.value })}
+                  />
+                </Field>
+              </div>
+            </div>
+          )}
 
           {kind === "table" && (
             <Field label='Membership'>

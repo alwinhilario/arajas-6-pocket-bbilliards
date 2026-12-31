@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import { getTableMembershipRewards, isWithinMemberPromoHours } from "@/lib/membership-rewards";
-import { getTotalAmount, parseAmount } from "@/lib/utils";
+import { getPaidOrders } from "@/lib/order-payments";
+import { getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import { joinDetails, peso } from "../shared/section";
 import { formatDuration } from "./time-utils";
 import type { TTableOptsData } from "./types";
@@ -35,6 +36,8 @@ export const describeTable = (table: TTableOptsData) => {
   );
 };
 
+const METHODS: Record<string, string> = { gcash: "GCash", maya: "Maya", cash: "Cash" };
+
 const Line = ({ label, amount }: { label: string; amount: number }) => (
   <div className='flex justify-between gap-3'>
     <span className='min-w-0 break-words'>{label}</span>
@@ -48,6 +51,8 @@ export default function TableSummary({ data }: { data: TTableOptsData }) {
   const others = (data.others || []).filter((item) => item?.item || parseAmount(item?.amount) > 0);
   const payments = (Array.isArray(data.mop) ? data.mop : []).filter((item) => parseAmount(item?.amount) > 0);
   const duration = formatDuration(data.in, data.out);
+  // Once timed out, these payments are part of the table's own payments.
+  const paidOrders = data.timed_out_at ? 0 : getTotalAmount(getPaidOrders(data));
 
   return (
     <div className='space-y-2 text-base'>
@@ -60,25 +65,41 @@ export default function TableSummary({ data }: { data: TTableOptsData }) {
         </div>
         {duration && <div className='text-muted-foreground'>{duration}</div>}
       </div>
-      <div className='space-y-0.5'>
-        {parseAmount(data.table_rates) > 0 && <Line label='Table rate' amount={parseAmount(data.table_rates)} />}
-        {others.map((item, index) => (
-          <Line
-            key={index}
-            label={`${item.item || "Other"}${Number(item.quantity) > 1 ? ` x${item.quantity}` : ""}`}
-            amount={parseAmount(item.amount)}
-          />
-        ))}
-        {others.length > 1 && (
-          <div className='text-sm text-muted-foreground'>
-            <Line label='Orders subtotal' amount={getTotalAmount(others)} />
+      {parseAmount(data.table_rates) > 0 && <Line label='Table rate' amount={parseAmount(data.table_rates)} />}
+      {others.length > 0 && (
+        // The tint comes from the text color, so the box works on every card color.
+        <div role='group' aria-label='Orders' className='overflow-hidden rounded-md bg-current/8'>
+          <div className='flex justify-between gap-3 bg-current/8 px-2.5 py-1 font-bold'>
+            <span>Orders</span>
+            <span className='tabular-nums'>{peso(getTotalAmount(others))}</span>
           </div>
-        )}
-      </div>
+          <ul className='space-y-0.5 px-2.5 py-1.5 text-sm'>
+            {others.map((item, index) => (
+              <li key={index} className='flex items-start justify-between gap-3'>
+                <span className='min-w-0 break-words'>
+                  {item.item || "Other"}
+                  {Number(item.quantity) > 1 && <span className='font-bold'> x{item.quantity}</span>}
+                  {item.mop && (
+                    <span className='ml-1.5 inline-block rounded bg-green-700 px-1.5 text-xs leading-5 font-semibold text-white'>
+                      Paid {METHODS[item.mop] || item.mop}
+                    </span>
+                  )}
+                </span>
+                <span className='tabular-nums'>{peso(parseAmount(item.amount))}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className='flex items-baseline justify-between border-t pt-2'>
         <span className='font-semibold'>Total</span>
         <span className='text-2xl font-bold tabular-nums'>{peso(parseAmount(data.amount))}</span>
       </div>
+      {paidOrders > 0 && (
+        <div className='font-semibold'>
+          <Line label='Left to pay' amount={Math.max(0, roundToCentavos(parseAmount(data.amount) - paidOrders))} />
+        </div>
+      )}
       {payments.map((payment, index) => (
         <div key={index} className='text-muted-foreground capitalize'>
           <Line label={`Paid by ${payment.label || "unknown"}`} amount={parseAmount(payment.amount)} />

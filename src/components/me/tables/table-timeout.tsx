@@ -8,6 +8,7 @@ import { TMembershipUserList, TTableOpts, TTableOptsData } from "./types";
 import Payment from "../payment";
 import { Textarea } from "@/components/ui/textarea";
 import clsx from "clsx";
+import { getOrderPayments, getPaidOrders } from "@/lib/order-payments";
 import { getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import storage, { onStorageChange } from "@/lib/localforage";
 import {
@@ -141,7 +142,10 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
   const isMemberPromoRate =
     Boolean(state?.membership_user_id) && isWithinMemberPromoHours(state?.in, state?.out);
 
-  const totalPaid = getTotalAmount(state?.mop);
+  const paidOrders = isTimeout ? getPaidOrders(state) : [];
+  const paidOrdersTotal = getTotalAmount(paidOrders);
+  const leftToPay = roundToCentavos(parseAmount(state?.amount) - paidOrdersTotal);
+  const totalPaid = roundToCentavos(paidOrdersTotal + getTotalAmount(state?.mop));
   const balance = roundToCentavos(parseAmount(state?.amount) - totalPaid);
 
   const close = () => setIsOpen(false);
@@ -262,6 +266,25 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
               </div>
             </div>
           )}
+          {paidOrdersTotal > 0 && step === "payment" && (
+            <>
+              <div className='flex gap-2'>
+                <div className='w-32 font-semibold'>Paid orders</div>
+                <div className='flex-1'>
+                  <div className='font-bold'>{peso(paidOrdersTotal)}</div>
+                  <div className='text-sm text-muted-foreground capitalize'>
+                    {getOrderPayments(state)
+                      .map((payment) => `${payment.label} ${peso(parseAmount(payment.amount))}`)
+                      .join(" · ")}
+                  </div>
+                </div>
+              </div>
+              <div className='flex gap-2'>
+                <div className='w-32 font-semibold'>Left to pay</div>
+                <div className='flex-1 text-2xl font-bold'>{peso(Math.max(0, leftToPay))}</div>
+              </div>
+            </>
+          )}
           {isTimeout && step === "membership" && (
             <>
               <div className='flex gap-2'>
@@ -280,7 +303,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
 
         {showPayment && state?.out && parseAmount(state?.amount) > 0 && (
           <>
-            <div className='flex gap-2 pb-3'>
+            <div className={clsx("flex gap-2 pb-3", { hidden: leftToPay <= 0 })}>
               <div className='w-32 pt-2.5 font-semibold'>Payment</div>
 
               <div className='flex flex-col gap-2 flex-1'>

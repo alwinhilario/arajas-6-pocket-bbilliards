@@ -6,7 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import storage, { onStorageChange, updateStorageItem } from "@/lib/localforage";
 import { getTotalAmount } from "@/lib/utils";
-import DayGroups, { groupByDate } from "../day-groups";
+import DayGroups, { countEntries, getMonthTitle, groupByDate } from "../day-groups";
 import { getTime } from "../day-records/describe";
 import { ConfirmModal, Modal } from "../shared/modal";
 import PersonAmountForm, { type PersonAmount } from "../shared/person-amount-form";
@@ -21,8 +21,6 @@ const splitByCutoff = (items: TBaleList) => ({
   second: items.filter((item) => dayjs(item.date).date() > FIRST_CUTOFF_LAST_DAY),
 });
 
-const getMonthTitle = (month: string) => (month ? dayjs(`${month}-01`).format("MMMM YYYY") : "No date");
-const countEntries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
 
 export default function BaleList() {
   const [items, setItems] = React.useState<TBaleList>([]);

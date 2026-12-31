@@ -140,24 +140,6 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
                   }}
                 />
               </Field>
-              <Field label='Quantity'>
-                <QuantityStepper
-                  value={form.quantity}
-                  onChange={(quantity) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      quantity,
-                      amount: computeAmountForQuantity(
-                        inventoryOpts,
-                        previous.item,
-                        previous.quantity || "1",
-                        quantity,
-                        previous.amount,
-                      ),
-                    }))
-                  }
-                />
-              </Field>
             </>
           )}
 
@@ -184,14 +166,38 @@ export default function EditPending({ entry, inventoryOpts, onClose }: IProps) {
             </>
           )}
 
-          <Field label='Amount'>
-            <Input
-              aria-label='Amount'
-              type='number'
-              value={form.amount}
-              onChange={(event) => change({ amount: event.target.value })}
-            />
-          </Field>
+          <div className='flex gap-3'>
+            {isOrder && (
+              <Field label='Quantity'>
+                <QuantityStepper
+                  value={form.quantity}
+                  onChange={(quantity) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      quantity,
+                      amount: computeAmountForQuantity(
+                        inventoryOpts,
+                        previous.item,
+                        previous.quantity || "1",
+                        quantity,
+                        previous.amount,
+                      ),
+                    }))
+                  }
+                />
+              </Field>
+            )}
+            <div className='min-w-0 flex-1'>
+              <Field label='Amount'>
+                <Input
+                  aria-label='Amount'
+                  type='number'
+                  value={form.amount}
+                  onChange={(event) => change({ amount: event.target.value })}
+                />
+              </Field>
+            </div>
+          </div>
 
           {!entry.is_plasada && (
             <Field label='Remarks'>

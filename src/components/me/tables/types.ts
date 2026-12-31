@@ -34,6 +34,8 @@ export type TTableOptsData = {
       quantity?: string;
       amount: string;
       remarks: string;
+      /** How this order was paid, when it was paid before the table is timed out. */
+      mop?: string;
     },
   ];
   remarks: string;
