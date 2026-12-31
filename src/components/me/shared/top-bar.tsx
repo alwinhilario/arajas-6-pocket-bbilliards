@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { DailyRemarks, type DailyRevenueData } from "../daily-revenue";
 import { formatRemaining, getTableStatus, STATUS_CLASSES } from "../tables/table-status";
 import type { TTableOpts } from "../tables/types";
-import { DailyBreakdown, getIncome } from "./daily-totals";
+import { DailyReceipt, getIncome } from "./daily-totals";
 import { Modal } from "./modal";
 import { peso } from "./section";
 
@@ -82,7 +82,7 @@ export default function TopBar({
       </div>
       <button
         type='button'
-        className='ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border bg-accent px-3 text-accent-foreground'
+        className='ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md bg-green-700 px-4 font-bold text-white hover:bg-green-800'
         onClick={() => setIsRevenueOpen(true)}
       >
         Today&apos;s income
@@ -95,12 +95,12 @@ export default function TopBar({
 
       {isRevenueOpen && (
         <Modal
-          size='lg'
+          size='sm'
           title="Today's Revenue"
           description={`${dayjs(value.date.date_from).format("MMM D, h A")} to ${dayjs(value.date.date_to).format("MMM D, h A")}`}
           onClose={() => setIsRevenueOpen(false)}
         >
-          <DailyBreakdown totals={revenue.totals} />
+          <DailyReceipt totals={revenue.totals} />
           <DailyRemarks remarks={revenue.remarks} />
         </Modal>
       )}

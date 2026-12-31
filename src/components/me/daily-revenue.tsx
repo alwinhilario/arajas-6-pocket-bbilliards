@@ -5,8 +5,7 @@ import { SESSION_CONTEXT } from "@/app/provider";
 import { TLockerList, TOtherOrdersOpts, TOutList, TTableOpts } from "./tables/types";
 import { flattenLockerPayments, LOCKER_STORAGE_KEY, type TLockerPaymentRecord } from "@/lib/locker-utils";
 import { withRevenueDate } from "@/lib/table-pending";
-import { DailyBreakdown, type DailyTotals } from "./shared/daily-totals";
-import { Section } from "./shared/section";
+import type { DailyTotals } from "./shared/daily-totals";
 import dayjs from "dayjs";
 import isBetween from "dayjs/plugin/isBetween";
 dayjs.extend(isBetween);
@@ -156,14 +155,5 @@ export function DailyRemarks({ remarks }: { remarks: TOutList }) {
         ))}
       </ul>
     </div>
-  );
-}
-
-export default function DailyRevenue({ data }: { data: DailyRevenueData }) {
-  return (
-    <Section title="Today's Revenue" description='11 AM to 11 AM'>
-      <DailyBreakdown totals={data.totals} />
-      <DailyRemarks remarks={data.remarks} />
-    </Section>
   );
 }

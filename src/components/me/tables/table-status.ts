@@ -8,10 +8,10 @@ const ENDING_SOON_MS = 15 * 60_000;
 
 export const STATUS_CLASSES: Record<TableStatus, string> = {
   free: "border-border bg-card text-muted-foreground",
-  open: "border-sky-300 bg-sky-50 text-sky-900",
+  open: "border-blue-700 bg-blue-700 text-white",
   playing: "border-primary bg-primary text-primary-foreground",
-  ending: "border-amber-400 bg-amber-100 text-amber-950",
-  over: "border-red-400 bg-red-100 text-red-900",
+  ending: "border-[#ffc800] bg-[#ffc800] font-semibold text-black",
+  over: "border-[#cf2324] bg-[#cf2324] text-white",
 };
 
 export const getTableStatus = (

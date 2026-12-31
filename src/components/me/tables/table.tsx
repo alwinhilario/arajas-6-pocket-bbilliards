@@ -22,12 +22,15 @@ import TableTimeout from "./table-timeout";
 import TableTransfer from "./table-transfer";
 import type { TOtherOrdersOpts, TTableOpts, TTableOptsData } from "./types";
 
-const BORDER_CLASSES = {
+// On a solid card the muted text and lines turn white too.
+const CARD_CLASSES = {
   free: "",
-  open: "border-sky-300",
-  playing: "border-primary",
-  ending: "border-amber-400",
-  over: "border-red-500",
+  open: "border-2 border-blue-700 bg-blue-700 font-semibold text-white [--border:rgb(255_255_255/0.6)] [--muted-foreground:white]",
+  playing: "border-2 border-primary",
+  // Black text here: white cannot be read on yellow.
+  ending:
+    "border-2 border-[#ffc800] bg-[#ffc800] font-semibold text-black [--border:rgb(0_0_0/0.25)] [--muted-foreground:black]",
+  over: "border-2 border-[#cf2324] bg-[#cf2324] font-semibold text-white [--border:rgb(255_255_255/0.6)] [--muted-foreground:white]",
 };
 
 interface IProps {
@@ -51,6 +54,8 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
 
   const { status, remainingMs } = getTableStatus(data, now);
   const isInUse = status !== "free";
+  const isSolid = status === "open" || status === "ending" || status === "over";
+  const whiteButton = isSolid && "bg-white text-foreground hover:bg-white/90";
   const openEdit = () => {
     setCurrentTable(data);
     setIsOpen(true);
@@ -291,43 +296,62 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
       <Card
         role='region'
         aria-label={data.label}
-        className={cn("gap-3 p-4 text-base", isInUse ? "border-2" : "self-start", isInUse && BORDER_CLASSES[status])}
+        className={cn("gap-3 p-4 text-base", CARD_CLASSES[status])}
       >
         <div className='flex items-center gap-2'>
           <h2 className='flex-1 text-xl font-bold'>{data.label}</h2>
-          <span className={cn("rounded-md border px-2 py-0.5 font-semibold tabular-nums", STATUS_CLASSES[status])}>
+          <span
+            className={cn("rounded-md border px-2 py-0.5 font-semibold tabular-nums", STATUS_CLASSES[status], {
+              "border-white bg-white text-foreground": isSolid,
+            })}
+          >
             {formatRemaining(status, remainingMs)}
           </span>
         </div>
 
-        {isInUse && (
+        {isInUse ? (
           <div className='flex-1'>
             <TableSummary data={data} />
+          </div>
+        ) : (
+          <div className='flex min-h-20 flex-1 items-center justify-center rounded-md border border-dashed text-muted-foreground'>
+            No time in yet
           </div>
         )}
 
         {isInUse ? (
-          <div className='grid grid-cols-2 gap-2'>
-            <Button size='xl' className='cursor-pointer font-semibold' onClick={() => setIsOpenTimeout(true)}>
-              <LogOut /> Time Out
-            </Button>
-            <Button size='xl' variant='outline' className='cursor-pointer' onClick={openEdit}>
-              <Pencil /> Edit
-            </Button>
+          <div
+            className={cn(
+              "grid gap-2",
+              // Open time has a fifth button: three on the first row, two on the second.
+              data.is_open_time ? "grid-cols-6 *:col-span-2 *:px-1 *:nth-[n+4]:col-span-3" : "grid-cols-2",
+            )}
+          >
             {data.is_open_time && (
               <Button
                 size='xl'
                 variant='outline'
-                className='col-span-2 cursor-pointer'
+                className={cn("cursor-pointer", whiteButton)}
                 onClick={() => void calculateOpenTime()}
               >
-                <Calculator /> Calculate up to now
+                <Calculator /> Calculate
               </Button>
             )}
-            <Button size='xl' variant='outline' className='cursor-pointer' onClick={() => setIsOpenTransfer(true)}>
+            <Button size='xl' variant='outline' className={cn("cursor-pointer", whiteButton)} onClick={openEdit}>
+              <Pencil /> Edit
+            </Button>
+            <Button size='xl' className='cursor-pointer font-semibold' onClick={() => setIsOpenTimeout(true)}>
+              <LogOut /> Time Out
+            </Button>
+            <Button size='xl' variant='outline' className={cn("cursor-pointer", whiteButton)} onClick={() => setIsOpenTransfer(true)}>
               <ArrowLeftRight /> Transfer
             </Button>
-            <Button size='xl' variant='destructive' className='cursor-pointer' onClick={() => setIsCancel(true)}>
+            <Button
+              size='xl'
+              variant='destructive'
+              className={cn("cursor-pointer border-border", isSolid && "bg-white hover:bg-white/90")}
+              onClick={() => setIsCancel(true)}
+            >
               <X /> Clear
             </Button>
           </div>

@@ -9,6 +9,7 @@ import {
   Lock,
   NotebookPen,
   Package,
+  ShoppingCart,
   StickyNote,
   Trophy,
   Users,
@@ -17,9 +18,10 @@ import {
 
 export const NAVIGATION = [
   {
-    group: "Every day",
+    group: "",
     pages: [
-      { id: "home", label: "Home", title: "Tables & Orders", icon: House },
+      { id: "home", label: "Home", title: "Tables", icon: House },
+      { id: "orders", label: "Orders", icon: ShoppingCart },
       { id: "plasada", label: "Plasada", icon: Coins },
       { id: "expenses", label: "Expenses", icon: Wallet },
       { id: "remarks", label: "Remarks", icon: StickyNote },
@@ -34,7 +36,7 @@ export const NAVIGATION = [
     ],
   },
   {
-    group: "Reports",
+    group: "",
     pages: [
       { id: "revenue", label: "Revenue", icon: ChartColumn },
       { id: "tables", label: "Tables", title: "Table History Today", icon: History },
@@ -43,11 +45,11 @@ export const NAVIGATION = [
   {
     group: "Manage",
     pages: [
-      { id: "inventory", label: "Inventory", icon: Package },
-      { id: "players", label: "Players", icon: Users },
+      { id: "tournament", label: "Tournament", icon: Trophy },
       { id: "membership", label: "Members", title: "Membership", icon: IdCard },
       { id: "locker", label: "Locker", icon: Lock },
-      { id: "tournament", label: "Tournament", icon: Trophy },
+      { id: "inventory", label: "Inventory", icon: Package },
+      { id: "players", label: "Players", icon: Users },
     ],
   },
 ] as const;

@@ -85,7 +85,7 @@ export default function Tables() {
         />
       )}
 
-      <div className='grid grid-cols-2 gap-4 lg:grid-cols-3'>
+      <div className='grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-3'>
         {tables
           ?.filter((item) => item?.value !== "table_7")
           .map((item, key) => (

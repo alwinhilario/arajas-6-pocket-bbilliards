@@ -61,43 +61,56 @@ const groupByName = (entries: TOtherOrdersOptsData[]) => {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 };
 
+const EXPANDABLE_STYLES = {
+  /** Plasada and Tables: small, side by side until one is opened. */
+  compact: { box: "", button: "min-h-11 bg-accent px-3", title: "font-semibold", total: "font-semibold", body: "px-3 [&_li]:py-1" },
+  /** A person: the name is what staff look for. */
+  person: {
+    box: "",
+    button: "min-h-14 px-4 hover:bg-muted",
+    title: "text-xl font-extrabold capitalize",
+    total: "text-xl font-extrabold",
+    body: "px-4 pb-2",
+  },
+};
+
 /** A line that opens to show its records, with the count and what is still owed. */
 function Expandable({
   title,
   items,
   isOpen,
-  isPanel,
+  look,
   children,
 }: {
   title: string;
   items: TOtherOrdersOptsData[];
   isOpen?: boolean;
-  isPanel?: boolean;
+  look: keyof typeof EXPANDABLE_STYLES;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = React.useState(Boolean(isOpen));
+  const styles = EXPANDABLE_STYLES[look];
 
   return (
-    <div role='group' aria-label={title} className={cn("rounded-lg border", isPanel && "bg-card")}>
+    <div
+      role='group'
+      aria-label={title}
+      className={cn("self-start rounded-lg border", styles.box, open && "col-span-full")}
+    >
       <button
         type='button'
         aria-expanded={open}
-        className={cn(
-          "flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-lg px-4 text-left hover:bg-muted",
-          isPanel && "min-h-16 bg-accent text-accent-foreground hover:bg-accent",
-        )}
+        className={cn("flex w-full cursor-pointer items-center gap-2 rounded-lg text-left", styles.button)}
         onClick={() => setOpen(!open)}
       >
         <ChevronRight className={cn("size-5 shrink-0 transition-transform", open && "rotate-90")} />
-        <span className={cn("min-w-0 flex-1 text-lg font-bold break-words", !isPanel && "capitalize")}>{title}</span>
-        <span className={cn(!isPanel && "text-muted-foreground")}>
+        <span className={cn("min-w-0 flex-1 break-words", styles.title)}>{title}</span>
+        <span className='text-sm text-muted-foreground'>
           {items.length} {items.length === 1 ? "item" : "items"}
         </span>
-        <span className={cn("min-w-28 text-right text-lg font-bold tabular-nums", isPanel && "text-xl")}>
-          {peso(getUnpaidTotal(items))}
-        </span>
+        <span className={cn("min-w-24 text-right tabular-nums", styles.total)}>{peso(getUnpaidTotal(items))}</span>
       </button>
-      {open && <div className={isPanel ? "p-3" : "px-4 pb-2"}>{children}</div>}
+      {open && <div className={styles.body}>{children}</div>}
     </div>
   );
 }
@@ -243,9 +256,12 @@ export default function NotPaidList() {
       entry.remarks,
       entry.membership_user_name || allTablesList.find((table) => table?.id === entry.id)?.membership_user_name,
     );
-    if (entry.is_table) return { title: "Table balance", detail: remarks };
+    if (entry.is_table) return { title: entry.name || "Table", detail: remarks };
     const quantity = Number(entry.quantity) > 1 ? ` x${entry.quantity}` : "";
-    return { title: `${getItemLabel(entry.item, inventoryOpts) || "Order"}${quantity}`, detail: remarks };
+    const order = `${getItemLabel(entry.item, inventoryOpts) || "Order"}${quantity}`;
+    return isTableEntry(entry)
+      ? { title: entry.name, detail: joinDetails(order, remarks) }
+      : { title: order, detail: remarks };
   };
 
   const renderEntry = (entry: TOtherOrdersOptsData) => {
@@ -296,31 +312,16 @@ export default function NotPaidList() {
     .filter((entry) => entry.is_plasada && (matches("plasada") || matches(entry.remarks)))
     .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   const others = tables.filter((entry) => !entry.is_plasada && matches(entry.name));
-  const renderNames = (entries: TOtherOrdersOptsData[]) => (
-    <div className='space-y-2'>
-      {groupByName(entries).map(({ name, items }) => (
-        <Expandable key={name} title={name || "No name"} items={items} isOpen={Boolean(query)}>
-          <RecordList>{items.map(renderEntry)}</RecordList>
-        </Expandable>
-      ))}
-    </div>
-  );
-
-  const panels = [
-    {
-      title: "Plasada",
-      items: plasada,
-      isOpen: false,
-      render: () => <RecordList>{plasada.map(renderEntry)}</RecordList>,
-    },
-    { title: "Tables", items: others.filter(isTableEntry), isOpen: true, render: renderNames },
-    {
-      title: "Pending Payments",
-      items: others.filter((entry) => !isTableEntry(entry)),
-      isOpen: true,
-      render: renderNames,
-    },
-  ].filter((panel) => !query || panel.items.length > 0);
+  const tableEntries = others
+    .filter(isTableEntry)
+    .sort(
+      (a, b) =>
+        (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }) ||
+        (a.date || "").localeCompare(b.date || ""),
+    );
+  const people = others.filter((entry) => !isTableEntry(entry));
+  const isSearching = Boolean(query);
+  const paidNote = <div className='py-3'><EmptyState>Everything is paid.</EmptyState></div>;
 
   return (
     <Section
@@ -328,17 +329,47 @@ export default function NotPaidList() {
       total={getUnpaidTotal(tables)}
       action={<SearchInput label='Search name' value={search} onChange={setSearch} />}
     >
-      {panels.length > 0 ? (
-        <div className='space-y-3'>
-          {panels.map(({ title, items, isOpen, render }) => (
-            // The key opens every match when a search starts.
-            <Expandable key={`${title}-${Boolean(query)}`} isPanel title={title} items={items} isOpen={isOpen || Boolean(query)}>
-              {items.length > 0 ? render(items) : <EmptyState>Everything is paid.</EmptyState>}
-            </Expandable>
-          ))}
-        </div>
-      ) : (
+      {isSearching && plasada.length + others.length === 0 ? (
         <EmptyState>No name matches your search.</EmptyState>
+      ) : (
+        // The key opens every match when a search starts.
+        <div key={String(isSearching)} className='grid grid-cols-2 gap-3'>
+          {[
+            { title: "Plasada", items: plasada },
+            { title: "Tables", items: tableEntries },
+          ].map(
+            ({ title, items }) =>
+              (!isSearching || items.length > 0) && (
+                <Expandable key={title} look='compact' title={title} items={items} isOpen={isSearching}>
+                  {items.length > 0 ? <RecordList>{items.map(renderEntry)}</RecordList> : paidNote}
+                </Expandable>
+              ),
+          )}
+          {(!isSearching || people.length > 0) && (
+            <div role='group' aria-label='Pending Payments' className='col-span-full rounded-lg border'>
+              <div className='flex min-h-11 items-center gap-2 rounded-t-lg bg-accent px-3 font-semibold'>
+                <h3 className='flex-1'>Pending Payments</h3>
+                <span className='text-sm font-normal text-muted-foreground'>
+                  {people.length} {people.length === 1 ? "item" : "items"}
+                </span>
+                <span className='min-w-24 text-right tabular-nums'>{peso(getUnpaidTotal(people))}</span>
+              </div>
+              <div className='p-3'>
+                {people.length > 0 ? (
+                  <div className='space-y-2'>
+                    {groupByName(people).map(({ name, items }) => (
+                      <Expandable key={name} look='person' title={name || "No name"} items={items} isOpen={isSearching}>
+                        <RecordList>{items.map(renderEntry)}</RecordList>
+                      </Expandable>
+                    ))}
+                  </div>
+                ) : (
+                  paidNote
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {editing &&

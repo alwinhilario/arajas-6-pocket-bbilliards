@@ -56,3 +56,26 @@ export function DailyBreakdown({ totals }: { totals: DailyTotals }) {
     </div>
   );
 }
+
+/** The same sums as DailyBreakdown in one narrow column, with the income first. */
+export function DailyReceipt({ totals }: { totals: DailyTotals }) {
+  return (
+    <div className='space-y-3 text-base'>
+      <div className='rounded-lg bg-green-700 px-4 py-5 text-center text-white'>
+        <div className='font-semibold'>Income</div>
+        <div className='text-4xl font-bold tabular-nums'>{peso(getIncome(totals))}</div>
+      </div>
+      <section aria-label='Sales' className='rounded-lg border px-4 py-2'>
+        <TotalLine label='Tables' amount={totals.tables} />
+        <TotalLine label='Orders' amount={totals.orders} />
+        <TotalLine label='Plasada' amount={totals.plasada} />
+        <TotalLine label='Locker' amount={totals.locker} />
+        <TotalLine kind='total' label='Total sales' amount={getGross(totals)} />
+      </section>
+      <section aria-label='Taken off' className='rounded-lg border px-4 py-2'>
+        <TotalLine kind='subtract' label='Not yet paid' amount={totals.pending} />
+        <TotalLine kind='subtract' label='Expenses' amount={totals.expenses} />
+      </section>
+    </div>
+  );
+}

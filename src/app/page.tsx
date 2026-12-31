@@ -3,7 +3,7 @@
 import React from "react";
 import AllTableList from "@/components/me/all-table-list";
 import BaleList from "@/components/me/bale-list";
-import DailyRevenue, { useDailyRevenue } from "@/components/me/daily-revenue";
+import { useDailyRevenue } from "@/components/me/daily-revenue";
 import DayRecordList from "@/components/me/day-records";
 import InventoryList from "@/components/me/inventory-list";
 import Locker from "@/components/me/locker";
@@ -53,13 +53,8 @@ function App() {
   };
 
   const screens: Record<PageId, React.ReactNode> = {
-    home: (
-      <>
-        <Tables />
-        <DayRecordList kind='order' />
-        <DailyRevenue data={revenue} />
-      </>
-    ),
+    home: <Tables />,
+    orders: <DayRecordList kind='order' />,
     plasada: <DayRecordList kind='plasada' />,
     expenses: (
       <>
@@ -91,7 +86,7 @@ function App() {
       <Sidebar page={page} onNavigate={navigate} onExport={() => void exportData()} />
       <div className='min-w-0 flex-1'>
         <TopBar title={getTitle(page)} revenue={revenue} onOpenTables={() => navigate("home")} />
-        <main className='space-y-4 p-4 pb-10'>{screens[page]}</main>
+        <main key={page} className='space-y-4 p-4 pb-10'>{screens[page]}</main>
       </div>
     </div>
   );
