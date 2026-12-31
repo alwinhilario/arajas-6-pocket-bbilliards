@@ -63,14 +63,24 @@ const groupByName = (entries: TOtherOrdersOptsData[]) => {
 
 const EXPANDABLE_STYLES = {
   /** Plasada and Tables: small, side by side until one is opened. */
-  compact: { box: "", button: "min-h-11 bg-accent px-3", title: "font-semibold", total: "font-semibold", body: "px-3 [&_li]:py-1" },
-  /** A person: the name is what staff look for. */
-  person: {
+  compact: {
     box: "",
-    button: "min-h-14 px-4 hover:bg-muted",
-    title: "text-xl font-extrabold capitalize",
-    total: "text-xl font-extrabold",
-    body: "px-4 pb-2",
+    openBox: "",
+    button: "min-h-11 bg-accent px-3",
+    openButton: "",
+    title: "font-semibold",
+    total: "font-semibold",
+    body: "px-3 [&_li]:py-1",
+  },
+  /** A person: once opened, the name is a dark bar and a box holds everything that person owes. */
+  person: {
+    box: "rounded-none border-x-0 border-t-0 last:border-b-0",
+    openBox: "m-2 overflow-hidden rounded-lg border-2 border-primary last:border-b-2",
+    button: "min-h-11 rounded-none px-3",
+    openButton: "bg-primary text-primary-foreground",
+    title: "text-lg font-semibold capitalize",
+    total: "text-lg font-semibold",
+    body: "pr-3 pl-10",
   },
 };
 
@@ -95,17 +105,17 @@ function Expandable({
     <div
       role='group'
       aria-label={title}
-      className={cn("self-start rounded-lg border", styles.box, open && "col-span-full")}
+      className={cn("self-start rounded-lg border", styles.box, open && ["col-span-full", styles.openBox])}
     >
       <button
         type='button'
         aria-expanded={open}
-        className={cn("flex w-full cursor-pointer items-center gap-2 rounded-lg text-left", styles.button)}
+        className={cn("flex w-full cursor-pointer items-center gap-2 rounded-lg text-left", styles.button, open && styles.openButton)}
         onClick={() => setOpen(!open)}
       >
         <ChevronRight className={cn("size-5 shrink-0 transition-transform", open && "rotate-90")} />
         <span className={cn("min-w-0 flex-1 break-words", styles.title)}>{title}</span>
-        <span className='text-sm text-muted-foreground'>
+        <span className={cn("text-sm", open ? "opacity-80" : "text-muted-foreground")}>
           {items.length} {items.length === 1 ? "item" : "items"}
         </span>
         <span className={cn("min-w-24 text-right tabular-nums", styles.total)}>{peso(getUnpaidTotal(items))}</span>
@@ -354,9 +364,9 @@ export default function NotPaidList() {
                 </span>
                 <span className='min-w-24 text-right tabular-nums'>{peso(getUnpaidTotal(people))}</span>
               </div>
-              <div className='p-3'>
+              <div>
                 {people.length > 0 ? (
-                  <div className='space-y-2'>
+                  <div>
                     {groupByName(people).map(({ name, items }) => (
                       <Expandable key={name} look='person' title={name || "No name"} items={items} isOpen={isSearching}>
                         <RecordList>{items.map(renderEntry)}</RecordList>
@@ -364,7 +374,7 @@ export default function NotPaidList() {
                     ))}
                   </div>
                 ) : (
-                  paidNote
+                  <div className='p-3'>{paidNote}</div>
                 )}
               </div>
             </div>

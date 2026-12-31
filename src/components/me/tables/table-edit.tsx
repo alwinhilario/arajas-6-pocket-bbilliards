@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import React from "react";
 import dayjs from "dayjs";
 import { Button } from "../../ui/button";
@@ -496,8 +497,6 @@ export default function TableEdit({
 
             <div className='flex flex-wrap gap-2'>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -515,8 +514,6 @@ export default function TableEdit({
                 +2 min
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -534,8 +531,6 @@ export default function TableEdit({
                 +3 min
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -553,10 +548,13 @@ export default function TableEdit({
                 +5 min
               </Button>
               <Button
-                size='xl'
-                variant={state?.is_happy_hour ? "default" : "outline"}
                 aria-pressed={Boolean(state?.is_happy_hour)}
-                className='cursor-pointer px-2'
+                className={cn(
+                  "cursor-pointer px-2 font-semibold text-white hover:brightness-105",
+                  // The same gold as Tournament in the menu.
+                  "bg-[linear-gradient(105deg,#e6b000_0%,#f7c800_40%,#ffd700_68%,#fff6b8_82%,#ffd700_94%)] text-shadow-[0_1px_2px_#6b4700,0_0_3px_#8a5f00]",
+                  state?.is_happy_hour && "ring-2 ring-foreground",
+                )}
                 onClick={() => {
                   setState((prevState) => {
                     const newTime = !state?.is_happy_hour
@@ -604,8 +602,6 @@ export default function TableEdit({
 
             <div className='flex flex-wrap gap-2'>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -624,8 +620,6 @@ export default function TableEdit({
                 1 hour
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -644,8 +638,6 @@ export default function TableEdit({
                 2 hours
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -666,8 +658,6 @@ export default function TableEdit({
             </div>
             <div className='flex flex-wrap gap-2'>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -683,8 +673,6 @@ export default function TableEdit({
                 +2 min
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -700,8 +688,6 @@ export default function TableEdit({
                 +3 min
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {
@@ -717,8 +703,6 @@ export default function TableEdit({
                 +5 min
               </Button>
               <Button
-                size='xl'
-                variant='outline'
                 className='flex-1 cursor-pointer px-2'
                 onClick={() => {
                   setState((prevState) => {

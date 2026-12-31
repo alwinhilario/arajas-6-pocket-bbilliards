@@ -78,7 +78,7 @@ export default function Sidebar({
                     ? "bg-primary font-semibold text-primary-foreground"
                     : "hover:bg-muted",
                 // A colored page looks the same open or not, so the open one gets an outline.
-                PAGE_COLORS[id] && page === id && "z-10 ring-2 ring-foreground ring-offset-2 ring-offset-card",
+                PAGE_COLORS[id] && page === id && "z-10 ring-2 ring-foreground",
               )}
               onClick={() => onNavigate(id)}
             >
