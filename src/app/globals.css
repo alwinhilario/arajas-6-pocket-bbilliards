@@ -133,3 +133,34 @@ body, html {
     @apply font-sans;
   }
 }
+
+/* "Time's up" badges: one second solid red, one second white with red text. "step-end" switches without fading. */
+@theme {
+  --animate-times-up: times-up 2s step-end infinite;
+
+  @keyframes times-up {
+    50% {
+      background-color: #fff;
+      color: #cf2324;
+    }
+  }
+}
+
+/* A shine a third as wide as its button. It slides in, pauses with its middle at 80%, slides out, then starts again. */
+@theme {
+  --animate-shine: shine 3.5s ease-in-out infinite;
+
+  @keyframes shine {
+    from {
+      transform: translateX(-120%) skewX(-15deg);
+    }
+    45%,
+    65% {
+      transform: translateX(190%) skewX(-15deg);
+    }
+    90%,
+    to {
+      transform: translateX(320%) skewX(-15deg);
+    }
+  }
+}

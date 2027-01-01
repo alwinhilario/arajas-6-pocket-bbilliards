@@ -16,6 +16,18 @@ import { peso } from "./section";
 
 const subscribeToNothing = () => () => {};
 
+/** Tables run out at different times; counting every blink from the same moment keeps the badges in step. */
+const blinkTogether = (badge: HTMLElement | null) => {
+  if (!badge) return;
+  const sync = () => {
+    for (const animation of badge.getAnimations()) {
+      if (animation instanceof CSSAnimation) animation.startTime = 0;
+    }
+  };
+  badge.addEventListener("animationstart", sync);
+  return () => badge.removeEventListener("animationstart", sync);
+};
+
 /** Tables in use, the one that ends first in front. */
 function RunningTables({ onOpen }: { onOpen: () => void }) {
   const [now, setNow] = React.useState(0);
@@ -48,7 +60,12 @@ function RunningTables({ onOpen }: { onOpen: () => void }) {
         <button
           key={table.value}
           type='button'
-          className={cn("cursor-pointer rounded-md border px-2.5 py-1 text-sm", STATUS_CLASSES[status])}
+          ref={blinkTogether}
+          className={cn(
+            "cursor-pointer rounded-md border px-2.5 py-1 text-sm",
+            STATUS_CLASSES[status],
+            status === "over" && "animate-times-up motion-reduce:animate-none",
+          )}
           onClick={onOpen}
         >
           <b>{table.label}</b> <span className='tabular-nums'>{formatRemaining(status, remainingMs)}</span>
@@ -83,7 +100,7 @@ export default function TopBar({
       </div>
       <button
         type='button'
-        className='ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md bg-green-700 px-4 font-bold text-white hover:bg-green-800'
+        className='ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md bg-green-600 px-4 font-bold text-white hover:bg-green-700'
         onClick={() => setIsRevenueOpen(true)}
       >
         Today&apos;s income

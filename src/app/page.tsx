@@ -63,9 +63,13 @@ function App() {
       </>
     ),
     remarks: <DayRecordList kind='remark' />,
-    pending: <NotPaidList />,
+    pending: (
+      <>
+        <NotPaidList />
+        <UtangList />
+      </>
+    ),
     bale: <BaleList />,
-    utang: <UtangList />,
     revenue: (
       <>
         <RevenueList />

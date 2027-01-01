@@ -40,7 +40,7 @@ const isNonEmptyPendingEntry = (
   );
 
 /** Older table records have no is_table mark, only the table's name. */
-const isTableEntry = (entry: TOtherOrdersOptsData) =>
+export const isTableEntry = (entry: TOtherOrdersOptsData) =>
   Boolean(entry.is_table) || (entry.name || "").toLowerCase().includes("table");
 
 /** What is still owed: a record marked paid no longer counts. */
@@ -66,10 +66,11 @@ const EXPANDABLE_STYLES = {
   compact: {
     box: "",
     openBox: "",
-    button: "min-h-11 bg-accent px-3",
+    button: "min-h-11 bg-card px-3",
     openButton: "",
     title: "font-semibold",
-    total: "font-semibold",
+    total: "font-semibold text-red-700",
+    openTotal: "",
     body: "px-3 [&_li]:py-1",
   },
   /** A person: once opened, the name is a dark bar and a box holds everything that person owes. */
@@ -79,7 +80,9 @@ const EXPANDABLE_STYLES = {
     button: "min-h-11 rounded-none px-3",
     openButton: "bg-primary text-primary-foreground",
     title: "text-lg font-semibold capitalize",
-    total: "text-lg font-semibold",
+    total: "text-lg font-semibold text-red-700",
+    // A lighter red, readable on the dark bar.
+    openTotal: "text-red-400",
     body: "pr-3 pl-10",
   },
 };
@@ -118,7 +121,7 @@ function Expandable({
         <span className={cn("text-sm", open ? "opacity-80" : "text-muted-foreground")}>
           {items.length} {items.length === 1 ? "item" : "items"}
         </span>
-        <span className={cn("min-w-24 text-right tabular-nums", styles.total)}>{peso(getUnpaidTotal(items))}</span>
+        <span className={cn("min-w-24 text-right tabular-nums", styles.total, open && styles.openTotal)}>{peso(getUnpaidTotal(items))}</span>
       </button>
       {open && <div className={styles.body}>{children}</div>}
     </div>
@@ -357,12 +360,12 @@ export default function NotPaidList() {
           )}
           {(!isSearching || people.length > 0) && (
             <div role='group' aria-label='Pending Payments' className='col-span-full rounded-lg border'>
-              <div className='flex min-h-11 items-center gap-2 rounded-t-lg bg-accent px-3 font-semibold'>
+              <div className='flex min-h-11 items-center gap-2 rounded-t-lg border-b bg-card px-3 font-semibold'>
                 <h3 className='flex-1'>Pending Payments</h3>
                 <span className='text-sm font-normal text-muted-foreground'>
                   {people.length} {people.length === 1 ? "item" : "items"}
                 </span>
-                <span className='min-w-24 text-right tabular-nums'>{peso(getUnpaidTotal(people))}</span>
+                <span className='min-w-24 text-right text-red-700 tabular-nums'>{peso(getUnpaidTotal(people))}</span>
               </div>
               <div>
                 {people.length > 0 ? (

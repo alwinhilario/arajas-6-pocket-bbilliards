@@ -3,6 +3,7 @@
 import React from "react";
 import TableEdit from "./table-edit";
 import Table from "./table";
+import { removeReservation, useReservations } from "./table-reserve";
 import storage, { onStorageChange } from "@/lib/localforage";
 import { TTableOpts, TTableOptsData } from "./types";
 import { isEmpty } from "lodash";
@@ -11,6 +12,7 @@ import { mergeTableOptions } from "@/app/constants";
 export default function Tables() {
   const [isOpen, setIsOpen] = React.useState(false);
   const [tables, setTables] = React.useState<TTableOpts>();
+  const reservations = useReservations();
   const [currentTable, setCurrentTable] = React.useState<TTableOptsData>();
 
   React.useEffect(() => {
@@ -79,6 +81,8 @@ export default function Tables() {
                     },
                   ],
             );
+            // A free table was timed in, so whoever reserved it has arrived.
+            if (x && !x.in && !x.out) await removeReservation(x.value);
             setTables(newTables);
             setIsOpen(!isOpen);
           }}
@@ -91,6 +95,7 @@ export default function Tables() {
           .map((item, key) => (
             <Table
               data={item}
+              reservedFor={reservations[item?.value]}
               key={item?.value || key}
               setIsOpen={setIsOpen}
               setCurrentTable={setCurrentTable}

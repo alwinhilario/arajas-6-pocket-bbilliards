@@ -1,27 +1,10 @@
 "use client";
 
-import React from "react";
 import { Download } from "lucide-react";
 import { NAVIGATION, type PageId } from "@/app/navigation";
-import storage, { onStorageChange } from "@/lib/localforage";
 import { cn } from "@/lib/utils";
-import type { TOtherOrdersOpts } from "../tables/types";
 import Version from "../version";
-
-const usePendingCount = () => {
-  const [count, setCount] = React.useState(0);
-
-  React.useEffect(() => {
-    const load = async () => {
-      const payments = await storage.getItem<TOtherOrdersOpts>("pending_payment");
-      setCount((Array.isArray(payments) ? payments : []).filter((item) => item?.amount && !item.mop?.trim()).length);
-    };
-    void load();
-    return onStorageChange("pending_payment", () => void load());
-  }, []);
-
-  return count;
-};
+import PendingCard, { usePending } from "./pending-card";
 
 const ITEM_CLASS =
   "relative flex w-full cursor-pointer flex-col items-center gap-0.5 rounded-md px-0 py-1.5 text-xs font-medium lg:h-10 lg:flex-row lg:gap-3 lg:px-3 lg:py-0 lg:text-base";
@@ -30,8 +13,7 @@ const ITEM_CLASS =
 const PAGE_COLORS: Partial<Record<PageId, string>> = {
   expenses: "from-red-600 to-red-400",
   pending: "from-amber-600 to-amber-400",
-  bale: "from-orange-600 to-orange-400",
-  utang: "from-violet-600 to-violet-400",
+  bale: "from-blue-600 to-blue-400",
   revenue: "from-green-600 to-green-400",
   // Bright gold with a shine across it. The darker shadow keeps the white text readable.
   tournament:
@@ -48,7 +30,7 @@ export default function Sidebar({
   onNavigate: (page: PageId) => void;
   onExport: () => void;
 }) {
-  const pendingCount = usePendingCount();
+  const pending = usePending();
 
   return (
     <nav
@@ -65,35 +47,39 @@ export default function Sidebar({
           {group && (
             <h2 className='hidden px-3 pb-0.5 text-xs font-semibold text-muted-foreground lg:block'>{group}</h2>
           )}
-          {pages.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type='button'
-              aria-current={page === id ? "page" : undefined}
-              className={cn(
-                ITEM_CLASS,
-                PAGE_COLORS[id]
-                  ? ["bg-linear-to-r font-bold text-white text-shadow-sm hover:brightness-105", PAGE_COLORS[id]]
-                  : page === id
-                    ? "bg-primary font-semibold text-primary-foreground"
-                    : "hover:bg-muted",
-                // A colored page looks the same open or not, so the open one gets an outline.
-                PAGE_COLORS[id] && page === id && "z-10 ring-2 ring-foreground",
-              )}
-              onClick={() => onNavigate(id)}
-            >
-              <Icon className='size-5 shrink-0' />
-              {label}
-              {id === "pending" && pendingCount > 0 && (
-                <span
-                  aria-label={`${pendingCount} unpaid`}
-                  className='absolute top-0 right-0 rounded-full bg-amber-950 px-1 text-[0.65rem] leading-4 lg:text-xs lg:leading-normal font-bold text-amber-50 lg:static lg:ml-auto lg:px-2'
-                >
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-          ))}
+          {pages.map(({ id, label, icon: Icon }) => {
+            const hasPending = id === "pending" && pending.count > 0;
+            return (
+              <button
+                key={id}
+                type='button'
+                aria-current={page === id ? "page" : undefined}
+                className={cn(
+                  ITEM_CLASS,
+                  PAGE_COLORS[id]
+                    ? ["bg-linear-to-r font-bold text-white text-shadow-sm hover:brightness-105", PAGE_COLORS[id]]
+                    : page === id
+                      ? "bg-primary font-semibold text-primary-foreground"
+                      : "hover:bg-muted",
+                  // A colored page looks the same open or not, so the open one gets an outline.
+                  PAGE_COLORS[id] && page === id && "z-10 ring-2 ring-foreground",
+                  // A card: the usual menu row as its header, and what is owed under it.
+                  hasPending &&
+                    "block overflow-hidden border border-amber-500 bg-none bg-white p-0 text-shadow-none lg:block lg:h-auto lg:p-0",
+                )}
+                onClick={() => onNavigate(id)}
+              >
+                {hasPending ? (
+                  <PendingCard label={label} pending={pending} />
+                ) : (
+                  <>
+                    <Icon className='size-5 shrink-0' />
+                    {label}
+                  </>
+                )}
+              </button>
+            );
+          })}
         </div>
       ))}
       <div className='mt-auto pt-2'>

@@ -7,7 +7,6 @@ import {
   House,
   IdCard,
   Lock,
-  NotebookPen,
   Package,
   ShoppingCart,
   StickyNote,
@@ -28,11 +27,10 @@ export const NAVIGATION = [
     ],
   },
   {
-    group: "Money owed",
+    group: "",
     pages: [
       { id: "pending", label: "Pending", title: "Pending Payment", icon: CircleAlert },
       { id: "bale", label: "Bale", title: "Bale / Bali sa Sahod", icon: HandCoins },
-      { id: "utang", label: "Utang", icon: NotebookPen },
     ],
   },
   {

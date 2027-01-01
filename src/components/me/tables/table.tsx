@@ -3,7 +3,7 @@
 import React from "react";
 import dayjs from "dayjs";
 import { isEmpty } from "lodash";
-import { ArrowLeftRight, Calculator, LogOut, Pencil, Play, X } from "lucide-react";
+import { ArrowLeftRight, CalendarClock, Calculator, LogOut, Pencil, Play, X } from "lucide-react";
 import { TABLE_OPTS } from "@/app/constants";
 import storage, { updateStorageItem } from "@/lib/localforage";
 import {
@@ -19,6 +19,7 @@ import { Card } from "../../ui/card";
 import { ConfirmModal } from "../shared/modal";
 import { peso } from "../shared/section";
 import { formatRemaining, getTableStatus, STATUS_CLASSES } from "./table-status";
+import TableReserve from "./table-reserve";
 import TableSummary from "./table-summary";
 import TableTimeout from "./table-timeout";
 import TableTransfer from "./table-transfer";
@@ -36,14 +37,17 @@ const CARD_CLASSES = {
 interface IProps {
   data: TTableOptsData;
   tables?: TTableOpts;
+  /** Who reserved this table, if anyone. */
+  reservedFor?: string;
   setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setTables: React.Dispatch<React.SetStateAction<TTableOpts>>;
   setCurrentTable: React.Dispatch<React.SetStateAction<TTableOptsData>>;
 }
 
-export default function Table({ data, setIsOpen, setCurrentTable, tables, setTables }: IProps) {
+export default function Table({ data, setIsOpen, setCurrentTable, tables, setTables, reservedFor }: IProps) {
   const [isOpenTimeout, setIsOpenTimeout] = React.useState(false);
   const [isOpenTransfer, setIsOpenTransfer] = React.useState(false);
+  const [isOpenReserve, setIsOpenReserve] = React.useState(false);
   const [isCancel, setIsCancel] = React.useState(false);
 
   const [now, setNow] = React.useState(() => Date.now());
@@ -54,8 +58,13 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
 
   const { status, remainingMs } = getTableStatus(data, now);
   const isInUse = status !== "free";
+  const isReserved = !isInUse && Boolean(reservedFor);
   const paidOrdersTotal = getTotalAmount(getPaidOrders(data));
   const isTinted = status === "open" || status === "ending" || status === "over";
+  // Buttons in a row are as wide as their names need plus an equal share of the space left, so they all get
+  // the same padding. The narrowest cards (iPad in landscape) use slightly smaller text and icons to fit.
+  const rowButton =
+    "flex-auto cursor-pointer px-1 @max-[17rem]:gap-1 @max-[17rem]:text-[0.8125rem] @max-[17rem]:[&_svg:not([class*='size-'])]:size-3.5";
   const whiteButton = isTinted && "bg-white text-foreground hover:bg-white/90";
   const openEdit = () => {
     setCurrentTable(data);
@@ -300,6 +309,10 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
         />
       )}
 
+      {isOpenReserve && (
+        <TableReserve table={data} reservedFor={reservedFor} onClose={() => setIsOpenReserve(false)} />
+      )}
+
       <Card
         role='region'
         aria-label={data.label}
@@ -308,9 +321,12 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
         <div className='flex items-center gap-2'>
           <h2 className='flex-1 text-xl font-bold'>{data.label}</h2>
           <span
-            className={cn("rounded-md border px-2 py-0.5 font-semibold tabular-nums", STATUS_CLASSES[status])}
+            className={cn(
+              "rounded-md border px-2 py-0.5 font-semibold tabular-nums",
+              isReserved ? "border-violet-700 bg-violet-700 text-white" : STATUS_CLASSES[status],
+            )}
           >
-            {formatRemaining(status, remainingMs)}
+            {isReserved ? "Reserved" : formatRemaining(status, remainingMs)}
           </span>
         </div>
 
@@ -320,54 +336,95 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
           </div>
         ) : (
           <div className='flex min-h-20 flex-1 items-center justify-center rounded-md border border-dashed text-muted-foreground'>
-            No time in yet
+            {isReserved ? (
+              <div className='min-w-0 p-2 text-center'>
+                Reserved for
+                <div className='text-lg font-bold break-words text-foreground'>{reservedFor}</div>
+              </div>
+            ) : (
+              "No time in yet"
+            )}
           </div>
         )}
 
         {isInUse ? (
-          <div
-            className={cn(
-              "grid gap-2",
-              // Open time has a fifth button: three on the first row, two on the second.
-              data.is_open_time ? "grid-cols-6 *:col-span-2 *:px-1 *:nth-[n+4]:col-span-3" : "grid-cols-2",
+          <div className='@container space-y-2'>
+            {reservedFor && (
+              <div className='rounded-md bg-violet-100 px-3 py-1 break-words text-violet-900'>
+                Next: <b>{reservedFor}</b>
+              </div>
             )}
-          >
-            {data.is_open_time && (
+            <div className={data.is_open_time ? "flex gap-2" : "grid grid-cols-2 gap-2"}>
+              {data.is_open_time && (
+                <Button
+                  size='xl'
+                  variant='outline'
+                  className={cn(rowButton, whiteButton)}
+                  onClick={() => void calculateOpenTime()}
+                >
+                  <Calculator /> Calculate
+                </Button>
+              )}
               <Button
                 size='xl'
                 variant='outline'
-                className={cn("cursor-pointer", whiteButton)}
-                onClick={() => void calculateOpenTime()}
+                className={cn(data.is_open_time ? rowButton : "cursor-pointer", whiteButton)}
+                onClick={openEdit}
               >
-                <Calculator /> Calculate
+                <Pencil /> Edit
               </Button>
-            )}
-            <Button size='xl' variant='outline' className={cn("cursor-pointer", whiteButton)} onClick={openEdit}>
-              <Pencil /> Edit
-            </Button>
-            <Button
-              size='xl'
-              className={cn("cursor-pointer", STATUS_CLASSES[status], "font-semibold")}
-              onClick={() => setIsOpenTimeout(true)}
-            >
-              <LogOut /> Time Out
-            </Button>
-            <Button size='xl' variant='outline' className={cn("cursor-pointer", whiteButton)} onClick={() => setIsOpenTransfer(true)}>
-              <ArrowLeftRight /> Transfer
-            </Button>
-            <Button
-              size='xl'
-              variant='destructive'
-              className={cn("cursor-pointer border-border", isTinted && "bg-white hover:bg-white/90")}
-              onClick={() => setIsCancel(true)}
-            >
-              <X /> Clear
-            </Button>
+              <Button
+                size='xl'
+                className={cn(data.is_open_time ? rowButton : "cursor-pointer", STATUS_CLASSES[status], "font-semibold")}
+                onClick={() => setIsOpenTimeout(true)}
+              >
+                <LogOut /> Time Out
+              </Button>
+            </div>
+            <div className='flex gap-2'>
+              <Button
+                size='xl'
+                variant='outline'
+                className={cn(rowButton, whiteButton)}
+                onClick={() => setIsOpenTransfer(true)}
+              >
+                <ArrowLeftRight /> Transfer
+              </Button>
+              <Button
+                size='xl'
+                variant='outline'
+                className={cn(rowButton, whiteButton)}
+                onClick={() => setIsOpenReserve(true)}
+              >
+                <CalendarClock /> Reserve
+              </Button>
+              <Button
+                size='xl'
+                variant='outline'
+                aria-label='Clear'
+                className={cn(rowButton, "min-w-[44px]", whiteButton)}
+                onClick={() => setIsCancel(true)}
+              >
+                <X className='size-5' />
+              </Button>
+            </div>
           </div>
         ) : (
-          <Button size='xl' className='w-full cursor-pointer font-semibold' onClick={openEdit}>
-            <Play /> Time In
-          </Button>
+          <div className='flex gap-2 *:flex-1'>
+            {isReserved && (
+              <Button
+                size='xl'
+                variant='outline'
+                className='cursor-pointer'
+                onClick={() => setIsOpenReserve(true)}
+              >
+                <CalendarClock /> Reserve
+              </Button>
+            )}
+            <Button size='xl' className='cursor-pointer font-semibold' onClick={openEdit}>
+              <Play /> Time In
+            </Button>
+          </div>
         )}
       </Card>
     </>

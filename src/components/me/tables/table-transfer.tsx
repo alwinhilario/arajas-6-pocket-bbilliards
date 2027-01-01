@@ -1,6 +1,7 @@
 import React from "react";
 import { Button } from "../../ui/button";
 import { Modal } from "../shared/modal";
+import { useReservations } from "./table-reserve";
 import { TTableOpts, TTableOptsData } from "./types";
 import { isEmpty } from "lodash";
 
@@ -16,6 +17,7 @@ export default function TableTransfer({ data, setIsOpen, onConfirm, tables }: IP
     selectedTable: {},
   });
 
+  const reservations = useReservations();
   const close = () => setIsOpen(false);
 
   return (
@@ -45,6 +47,7 @@ export default function TableTransfer({ data, setIsOpen, onConfirm, tables }: IP
           ?.filter((item) => item?.value !== "table_7" && item?.value !== data?.value)
           .map((item) => {
             const isOccupied = item?.in?.length > 0 || item?.out?.length > 0;
+            const reservedFor = reservations[item?.value];
             const isSelected = state?.selectedTable?.value === item?.value;
             return (
               <Button
@@ -57,6 +60,9 @@ export default function TableTransfer({ data, setIsOpen, onConfirm, tables }: IP
               >
                 {item.label}
                 {isOccupied && <span className='text-sm font-normal'>In use</span>}
+                {!isOccupied && reservedFor && (
+                  <span className='max-w-full truncate text-sm font-normal'>For {reservedFor}</span>
+                )}
               </Button>
             );
           })}
