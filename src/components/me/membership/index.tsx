@@ -421,15 +421,17 @@ export default function Membership() {
                 >
                   <div className='min-w-0'>
                     <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
-                      <p className='truncate font-semibold'>{user.name}</p>
-                      <span
-                        className={clsx("rounded-full px-2.5 py-0.5 text-sm font-semibold", {
-                          "bg-accent text-accent-foreground": (user.remainingFreeHours || 0) > 0,
-                          "bg-gray-100 text-gray-600": (user.remainingFreeHours || 0) <= 0,
-                        })}
-                      >
-                        Remaining hours: {user.remainingFreeHours || 0}
-                      </span>
+                      <div className='flex min-w-44 flex-col items-start gap-1'>
+                        <p className='max-w-full truncate font-semibold'>{user.name}</p>
+                        <span
+                          className={clsx("rounded-full px-2.5 py-0.5 text-sm font-semibold", {
+                            "bg-accent text-accent-foreground": (user.remainingFreeHours || 0) > 0,
+                            "bg-gray-100 text-gray-600": (user.remainingFreeHours || 0) <= 0,
+                          })}
+                        >
+                          Remaining hours: {user.remainingFreeHours || 0}
+                        </span>
+                      </div>
                       <div
                         className='flex flex-wrap items-center gap-1'
                         aria-label={`${user.stamps} of ${MEMBERSHIP_FREE_HOUR_STAMP_GOAL} stamps`}
