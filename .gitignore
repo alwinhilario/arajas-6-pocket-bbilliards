@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# large local media (over GitHub 100 MB limit)
+/Arajas-6-Pocket-Billiards-Memories.mp4
