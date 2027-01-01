@@ -129,7 +129,7 @@ export default function PendingCard({ label, pending }: { label: string; pending
                 value={shortPeso(total)}
               />
             ))}
-            {pending.others >= 0.01 && <Row label='...Others' value={shortPeso(pending.others)} />}
+            {pending.others >= 0.01 && <Row label='(Others)' value={shortPeso(pending.others)} />}
           </Part>
         )}
         {(pending.groups.length > 0 || pending.utang > 0) && (
