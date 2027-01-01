@@ -79,13 +79,13 @@ const shortPeso = (amount: number) => peso(amount).replace(/\.00$/, "");
 
 /** One line in landscape: label on the left, value on the right. In the narrow portrait menu the value goes below. */
 const Row = ({ label, age, value }: { label: string; age?: string; value: string }) => (
-  <span className='flex flex-col-reverse lg:flow-root'>
-    <span className='font-semibold tabular-nums lg:float-right lg:ml-2'>{value}</span>
-    {/* A long name continues under the amount, so it can still be read. */}
-    <span className='block wrap-break-word'>
-      <span className='capitalize'>{label}</span>
-      {age && <span className='text-[0.6rem] whitespace-nowrap text-muted-foreground lg:text-[0.7rem]'> {age}</span>}
+  <span className='block lg:flex lg:items-baseline lg:justify-between lg:gap-2'>
+    {/* Only the name is cut when it is long; its age and the amount always show. */}
+    <span className='flex min-w-0 items-baseline justify-center gap-1 lg:justify-start'>
+      <span className='truncate capitalize'>{label}</span>
+      {age && <span className='shrink-0 text-[0.6rem] text-muted-foreground lg:text-[0.7rem]'>{age}</span>}
     </span>
+    <span className='block shrink-0 font-semibold tabular-nums'>{value}</span>
   </span>
 );
 
