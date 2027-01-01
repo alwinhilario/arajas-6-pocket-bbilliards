@@ -73,7 +73,8 @@ export default function TopBar({
   const isMounted = React.useSyncExternalStore(subscribeToNothing, () => true, () => false);
 
   return (
-    <header className='sticky top-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-4 py-2'>
+    // The iPad blurs the strip right under its status bar, so the top padding keeps the content below it.
+    <header className='sticky top-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-4 pt-10 pb-2'>
       <div className='min-w-0'>
         <h1 className='text-xl font-bold'>{title}</h1>
         <p className='text-sm text-muted-foreground'>

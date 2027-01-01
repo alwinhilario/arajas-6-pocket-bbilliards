@@ -53,7 +53,7 @@ export default function Sidebar({
   return (
     <nav
       aria-label='Main menu'
-      className='sticky top-0 flex h-dvh w-[5.75rem] shrink-0 flex-col overflow-y-auto border-r bg-card p-1.5 lg:w-52 lg:p-3'
+      className='sticky top-0 flex h-dvh w-[5.75rem] shrink-0 flex-col overflow-y-auto border-r bg-card p-1.5 pt-10 lg:w-52 lg:p-3 lg:pt-10'
     >
       {NAVIGATION.map(({ group, pages }) => (
         <div
