@@ -15,9 +15,8 @@ import {
   calculateTableRate,
   getAvailableMembershipRewards,
   getReservedMembershipRewards,
-  getTableHourlyRate,
+  getMemberRateLabel,
   getTableMembershipRewards,
-  isWithinMemberPromoHours,
   MEMBERSHIP_USERS_STORAGE_KEY,
   normalizeMembershipUser,
   type MembershipReward,
@@ -102,6 +101,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
             outValue: prevState.out,
             isHappyHour: prevState.is_happy_hour,
             membershipUserId: nextMemberId,
+            membershipUserName: member?.name || prevState.membership_user_name,
             rewards: nextRewards,
           })
         : Number.parseInt(prevState.table_rates || "0", 10) || 0;
@@ -137,10 +137,6 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
       : [...currentRewards, reward];
     updateMembershipSelection(memberId, nextRewards);
   };
-
-  const activeHourlyRate = getTableHourlyRate(state?.in, state?.membership_user_id, state?.out);
-  const isMemberPromoRate =
-    Boolean(state?.membership_user_id) && isWithinMemberPromoHours(state?.in, state?.out);
 
   const paidOrders = isTimeout ? getPaidOrders(state) : [];
   const paidOrdersTotal = getTotalAmount(paidOrders);
@@ -217,9 +213,7 @@ export default function TableTimeout({ data, setIsOpen, onConfirm }: IProps) {
                     </span>
                     <span className='text-muted-foreground'>
                       {selectedMember.stamps} {selectedMember.stamps === 1 ? "stamp" : "stamps"} ·{" "}
-                      {isMemberPromoRate
-                        ? `₱${activeHourlyRate}/hr member rate (9AM–3PM)`
-                        : `₱${activeHourlyRate}/hr (₱120/hr during 9AM–3PM)`}
+                      {getMemberRateLabel(state?.in, state?.out, selectedMember.id, selectedMember.name)}
                     </span>
                   </div>
                   <div className='flex flex-wrap gap-2'>

@@ -17,6 +17,9 @@ export const MEMBER_PROMO_HOURLY_RATE = 120;
 export const MEMBER_PROMO_START_HOUR = 9;
 export const MEMBER_PROMO_END_HOUR = 15;
 export const MEMBERSHIP_DISCOUNT_AMOUNT = 50;
+/** Only these members pay the special rate at any time of day. Names must match the Membership list. */
+export const SPECIAL_RATE_MEMBER_NAMES = ["jm kulantro", "rigor dimagiba"];
+export const SPECIAL_MEMBER_HOURLY_RATE = 120;
 
 export type MembershipReward = "discount" | "free_hour";
 
@@ -41,10 +44,22 @@ export const isWithinMemberPromoHours = (inValue?: string, outValue?: string) =>
   return !inTime.isBefore(promoStart) && inTime.isBefore(promoEnd);
 };
 
-export const getTableHourlyRate = (inValue?: string, membershipUserId?: string, outValue?: string) =>
-  Boolean(membershipUserId) && isWithinMemberPromoHours(inValue, outValue)
-    ? MEMBER_PROMO_HOURLY_RATE
-    : HOURLY_RATE;
+/** Ignores capital letters and extra spaces in the name. */
+export const hasSpecialMemberRate = (membershipUserId?: string, memberName?: string) =>
+  Boolean(membershipUserId) &&
+  SPECIAL_RATE_MEMBER_NAMES.includes((memberName || "").trim().replace(/\s+/g, " ").toLowerCase());
+
+export const getMemberRateLabel = (
+  inValue: string | undefined,
+  outValue: string | undefined,
+  membershipUserId: string | undefined,
+  memberName: string | undefined,
+) => {
+  if (hasSpecialMemberRate(membershipUserId, memberName)) return `₱${SPECIAL_MEMBER_HOURLY_RATE}/hr special rate (all day)`;
+  return membershipUserId && isWithinMemberPromoHours(inValue, outValue)
+    ? `₱${MEMBER_PROMO_HOURLY_RATE}/hr member rate (9AM–3PM)`
+    : `₱${HOURLY_RATE}/hr (₱${MEMBER_PROMO_HOURLY_RATE}/hr during 9AM–3PM)`;
+};
 
 export const formatPendingRemarksWithMemberName = (remarks?: string, memberName?: string): string => {
   const trimmedMember = memberName?.trim() || "";
@@ -169,12 +184,15 @@ export const calculateTableRate = ({
   outValue,
   isHappyHour,
   membershipUserId,
+  membershipUserName,
   rewards = [],
 }: {
   inValue: string;
   outValue: string;
   isHappyHour?: boolean | string;
   membershipUserId?: string;
+  /** Required so no caller can forget the special member rate. */
+  membershipUserName: string | undefined;
   rewards?: MembershipReward[];
 }) => {
   if (isHappyHour) {
@@ -191,7 +209,9 @@ export const calculateTableRate = ({
     ? getMemberPromoWindow(inTime)
     : { promoStart: inTime, promoEnd: inTime };
 
+  const isSpecialRate = hasSpecialMemberRate(membershipUserId, membershipUserName);
   const getRateForHourBlock = (hourIndex: number, blockDurationMinutes = 60) => {
+    if (isSpecialRate) return SPECIAL_MEMBER_HOURLY_RATE;
     if (!membershipUserId || !inTime.isValid()) return HOURLY_RATE;
     const blockStart = inTime.add(hourIndex, "hour");
     const blockEnd = blockStart.add(blockDurationMinutes, "minute");

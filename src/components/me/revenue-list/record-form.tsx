@@ -162,6 +162,7 @@ export default function RecordForm({
         inValue: tableIn,
         outValue: tableOut,
         membershipUserId: member?.id,
+        membershipUserName: member?.name,
         rewards: form.rewards,
       })
     : 0;

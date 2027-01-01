@@ -1,5 +1,5 @@
 import dayjs from "dayjs";
-import { getTableMembershipRewards, isWithinMemberPromoHours } from "@/lib/membership-rewards";
+import { getTableMembershipRewards, hasSpecialMemberRate, isWithinMemberPromoHours } from "@/lib/membership-rewards";
 import { getPaidOrders } from "@/lib/order-payments";
 import { getTotalAmount, parseAmount, roundToCentavos } from "@/lib/utils";
 import { joinDetails, peso } from "../shared/section";
@@ -16,7 +16,10 @@ export const getMemberNote = (table: TTableOptsData) => {
     return `Claimed ${used}${table.membership_user_name ? ` · ${table.membership_user_name}` : ""}`;
   }
   if (!table.membership_user_id) return "";
-  return `Member · ${table.membership_user_name || "No name"}${isWithinMemberPromoHours(table.in, table.out) ? " · ₱120/hr" : ""}`;
+  const isDiscountedRate =
+    hasSpecialMemberRate(table.membership_user_id, table.membership_user_name) ||
+    isWithinMemberPromoHours(table.in, table.out);
+  return `Member · ${table.membership_user_name || "No name"}${isDiscountedRate ? " · ₱120/hr" : ""}`;
 };
 
 /** A finished session in one line. */

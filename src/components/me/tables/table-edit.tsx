@@ -25,7 +25,8 @@ import {
   getAvailableMembershipRewards,
   getPaidTableHours,
   getReservedMembershipRewards,
-  getTableHourlyRate,
+  getMemberRateLabel,
+  hasSpecialMemberRate,
   getTableMembershipRewards,
   isWithinMemberPromoHours,
   MEMBERSHIP_USERS_STORAGE_KEY,
@@ -139,11 +140,14 @@ export default function TableEdit({
     : null;
   const isMemberPromoRate =
     Boolean(state.membership_user_id) && isWithinMemberPromoHours(state.in, state.out);
-  const activeHourlyRate = getTableHourlyRate(state.in, state.membership_user_id, state.out);
   const paidHoursCount = getPaidTableHours(state.in, state.out, state.membership_rewards);
   // On a finished session the member can be removed again, so an empty selection must stay empty.
   const memberId =
     state.membership_user_id || (withPayment && withMembership ? "" : currentTable?.membership_user_id) || "";
+  const memberName = memberId
+    ? selectedMember?.name || state.membership_user_name || currentTable?.membership_user_name || ""
+    : "";
+  const isSpecialRate = hasSpecialMemberRate(memberId, memberName);
   const previewTableRate =
     state.out || state.is_happy_hour
       ? calculateTableRate({
@@ -151,6 +155,7 @@ export default function TableEdit({
           outValue: state.out,
           isHappyHour: state.is_happy_hour,
           membershipUserId: memberId,
+          membershipUserName: memberName,
           rewards: state.membership_rewards,
         })
       : 0;
@@ -259,6 +264,7 @@ export default function TableEdit({
             outValue: state.out,
             isHappyHour: state.is_happy_hour,
             membershipUserId: memberId,
+            membershipUserName: memberName,
             rewards: selectedRewards,
           })
         : 0;
@@ -273,12 +279,7 @@ export default function TableEdit({
       await onConfirm({
         ...state,
         membership_user_id: memberId,
-        membership_user_name: memberId
-          ? selectedMember?.name ||
-            state.membership_user_name ||
-            currentTable?.membership_user_name ||
-            ""
-          : "",
+        membership_user_name: memberName,
         membership_rewards: selectedRewards,
         membership_reward: selectedRewards[0],
         membership_rewards_settled: Boolean(currentTable?.membership_rewards_settled),
@@ -328,9 +329,9 @@ export default function TableEdit({
                         </span>
                       </>
                     )}
-                    {isMemberPromoRate && (
+                    {(isSpecialRate || isMemberPromoRate) && (
                       <span className='rounded bg-accent px-2 py-0.5 text-sm font-semibold text-accent-foreground'>
-                        ₱120/hr (9AM–3PM)
+                        {isSpecialRate ? "₱120/hr (all day)" : "₱120/hr (9AM–3PM)"}
                       </span>
                     )}
                   </div>
@@ -397,9 +398,7 @@ export default function TableEdit({
                           </span>
                           <span className='text-muted-foreground'>
                             {selectedMember.stamps} {selectedMember.stamps === 1 ? "stamp" : "stamps"} ·{" "}
-                            {isMemberPromoRate
-                              ? `₱${activeHourlyRate}/hr member rate (9AM–3PM)`
-                              : `₱${activeHourlyRate}/hr (₱120/hr during 9AM–3PM)`}
+                            {getMemberRateLabel(state.in, state.out, selectedMember.id, selectedMember.name)}
                           </span>
                         </div>
                         <div className='flex flex-wrap gap-2'>

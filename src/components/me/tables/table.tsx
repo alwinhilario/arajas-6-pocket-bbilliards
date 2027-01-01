@@ -78,6 +78,7 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
       outValue: currentTime,
       isHappyHour: data?.is_happy_hour,
       membershipUserId: data?.membership_user_id,
+      membershipUserName: data?.membership_user_name,
       rewards: getTableMembershipRewards(data),
     });
 
@@ -155,6 +156,7 @@ export default function Table({ data, setIsOpen, setCurrentTable, tables, setTab
                 outValue: currentTime,
                 isHappyHour: updatedTable?.is_happy_hour,
                 membershipUserId: updatedTable?.membership_user_id,
+                membershipUserName: updatedTable?.membership_user_name,
                 rewards: getTableMembershipRewards(updatedTable),
               });
 
